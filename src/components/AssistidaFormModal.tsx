@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Shield, MapPin, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { supabaseAdmin } from '../lib/adminClient';
 import { maskCPF, maskPhone } from '../utils/masks';
 import useAuthStore from '../store/authStore';
 

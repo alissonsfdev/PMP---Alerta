@@ -2,11 +2,17 @@
 // Execute com: node scripts/migrate-sos-columns.js
 
 import { createClient } from '@supabase/supabase-js';
+import 'dotenv/config';
 
-const supabase = createClient(
-    'https://yirhhgziksqnqhdobewc.supabase.co',
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlpcmhoZ3ppa3NxbnFoZG9iZXdjIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3MjExNjAzMSwiZXhwIjoyMDg3NjkyMDMxfQ.9cROwUjy5B0JxkwpwSL-pQCS-blJaMRvdi0uNwDDYoU'
-);
+const SUPABASE_URL = process.env.VITE_SUPABASE_URL;
+const SERVICE_ROLE = process.env.VITE_SUPABASE_SERVICE_ROLE_KEY;
+
+if (!SUPABASE_URL || !SERVICE_ROLE) {
+    console.error('\u274c Erro: VITE_SUPABASE_URL e VITE_SUPABASE_SERVICE_ROLE_KEY devem estar configurados no arquivo .env');
+    process.exit(1);
+}
+
+const supabase = createClient(SUPABASE_URL, SERVICE_ROLE);
 
 async function migrate() {
     console.log('Adicionando colunas chegou_local_em e relatorio em alertas_sos...');

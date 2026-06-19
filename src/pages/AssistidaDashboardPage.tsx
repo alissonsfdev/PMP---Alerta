@@ -16,6 +16,7 @@ import { supabase } from '../lib/supabase';
 import useAuthStore from '../store/authStore';
 import SunflowerButton from '../components/SunflowerButton';
 import { startSosMovementTracking, stopSosMovementTracking } from '../services/sosTrackingService';
+import { triggerPushDispatch } from '../services/pushNotificationService';
 
 export default function AssistidaDashboardPage() {
     const { profile } = useAuthStore();
@@ -139,6 +140,15 @@ export default function AssistidaDashboardPage() {
 
         checkActiveSos();
 
+        // Re-verificar quando o app volta ao primeiro plano (PWA mobile pode manter
+        // o state em memória mesmo após o usuário fechar/minimizar)
+        const handleVisibility = () => {
+            if (document.visibilityState === 'visible') {
+                checkActiveSos();
+            }
+        };
+        document.addEventListener('visibilitychange', handleVisibility);
+
         const channel = supabase.channel('assistida_sos_channel')
             .on(
                 'postgres_changes',
@@ -159,6 +169,7 @@ export default function AssistidaDashboardPage() {
             .subscribe();
 
         return () => {
+            document.removeEventListener('visibilitychange', handleVisibility);
             supabase.removeChannel(channel);
             stopSosMovementTracking();
         };
@@ -212,6 +223,29 @@ export default function AssistidaDashboardPage() {
 
         setIsTriggering(true);
 
+        // Bloqueio extra de concorrência: verifica no banco se já há um SOS ativo antes de obter a localização e inserir na base
+        try {
+            const { data: activeSos, error: checkError } = await supabase
+                .from('alertas_sos')
+                .select('id')
+                .eq('assistida_id', assistidaId)
+                .in('status', ['ativo', 'confirmado', 'em_deslocamento', 'no_local'])
+                .maybeSingle();
+
+            if (checkError) throw checkError;
+
+            if (activeSos) {
+                // Se houver um ativo, apenas mostramos a tela de "tudo ok" sem duplicar o acionamento
+                setDailyMessage(DAILY_MESSAGES[Math.floor(Math.random() * DAILY_MESSAGES.length)]);
+                setSosSent(true);
+                setIsTriggering(false);
+                return;
+            }
+        } catch (error: any) {
+            console.error('Erro ao checar SOS ativo:', error);
+            // Continua em caso de erro na checagem para não impedir um acionamento legítimo por falha de rede
+        }
+
         if ('geolocation' in navigator) {
             navigator.geolocation.getCurrentPosition(
                 async (position) => {
@@ -235,6 +269,7 @@ export default function AssistidaDashboardPage() {
                         // Iniciar o rastreamento de movimento após o acionamento
                         if (data?.id) {
                             startSosMovementTracking(data.id, lat, lng);
+                            triggerPushDispatch();
                         }
 
                         setDailyMessage(DAILY_MESSAGES[Math.floor(Math.random() * DAILY_MESSAGES.length)]);
@@ -304,7 +339,7 @@ export default function AssistidaDashboardPage() {
 
     return (
         <div className="fade-in">
-            <div style={{ padding: '4rem 1rem 2rem 1rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '80vh', textAlign: 'center', position: 'relative' }}>
+            <div style={{ padding: '1rem 1rem 2rem 1rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '80vh', textAlign: 'center', position: 'relative' }}>
                 {sosSent ? (
                     <div className="fade-in" style={{ background: 'var(--card-bg)', color: 'var(--text-color)', padding: '3rem 2rem', borderRadius: '32px', maxWidth: '400px', boxShadow: 'var(--shadow-lg)', width: '100%' }}>
                         <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'linear-gradient(135deg, #FFD700 0%, #FF8C00 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem', boxShadow: '0 4px 12px rgba(255, 140, 0, 0.3)' }}>
@@ -364,18 +399,6 @@ export default function AssistidaDashboardPage() {
                                         onStart={startPress}
                                         onEnd={endPress}
                                     />
-
-                                    {/* Texto de progresso */}
-                                    {pressProgress > 0 && (
-                                        <div style={{
-                                            marginTop: '0.5rem',
-                                            fontSize: '0.85rem',
-                                            fontWeight: 600,
-                                            color: 'var(--warning-500)',
-                                        }}>
-                                            Continue segurando...
-                                        </div>
-                                    )}
                                 </div>
                             )}
 
@@ -395,6 +418,20 @@ export default function AssistidaDashboardPage() {
                                     Uma palavra amiga todos os dias para ajudar a <b>iluminar o seu momento</b>.
                                 </span>
                             </div>
+
+                            {/* Texto de progresso - fixo no final */}
+                            {pressProgress > 0 && (
+                                <div style={{
+                                    marginTop: '1.5rem',
+                                    fontSize: '0.95rem',
+                                    fontWeight: 600,
+                                    color: 'var(--warning-500)',
+                                    textAlign: 'center',
+                                    animation: 'pulse 1.5s infinite ease-in-out',
+                                }}>
+                                    Continue segurando...
+                                </div>
+                            )}
 
                             {/* Botão de localização temporária */}
                             {assistidaId && !isLoadingAssistida && (

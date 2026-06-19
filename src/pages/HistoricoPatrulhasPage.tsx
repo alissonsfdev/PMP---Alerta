@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Fragment } from 'react';
 import {
     History,
     FileText,
@@ -11,6 +11,7 @@ import {
     Search,
     Filter,
     ChevronDown,
+    ChevronUp,
     MapPin
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
@@ -38,6 +39,10 @@ interface PatrolHistory {
     status: string;
     admin: { nome: string };
     assistidas_ids: string[];
+    pausas_count?: number;
+    tempo_pausado_ms?: number;
+    encerrado_por?: string;
+    tipo_encerramento?: string;
 }
 
 export default function HistoricoPatrulhasPage() {
@@ -48,6 +53,13 @@ export default function HistoricoPatrulhasPage() {
     const [patrulhas, setPatrulhas] = useState<PatrolHistory[]>([]);
     const [searchTerm, setSearchTerm] = useState('');
     const [dateFilter, setDateFilter] = useState('');
+    const [expandedPatrol, setExpandedPatrol] = useState<string | null>(null);
+    const [patrolCheckins, setPatrolCheckins] = useState<Record<string, any[]>>({});
+    const formatVisitDate = (value: string) => {
+        const parsed = new Date(value?.includes('T') ? value : `${value}T12:00:00`);
+        if (Number.isNaN(parsed.getTime())) return value || '-';
+        return format(parsed, 'dd/MM/yyyy');
+    };
 
     const targetCityId = (isMaster() || isCoordenador()) ? (selectedCityId || profile?.cidade_id) : profile?.cidade_id;
 
@@ -65,16 +77,21 @@ export default function HistoricoPatrulhasPage() {
                     .from('visitas_agendadas')
                     .select('*, assistida:assistida_id(nome_completo), admin:admin_id(nome)')
                     .eq('cidade_id', targetCityId)
-                    .order('data_programada', { ascending: false });
+                    .order('data_programada', { ascending: false })
+                    .order('hora_programada', { ascending: false });
 
-                if (dateFilter) query = query.eq('data_programada', dateFilter);
+                if (dateFilter) {
+                    const nextDay = new Date(dateFilter);
+                    nextDay.setDate(nextDay.getDate() + 1);
+                    query = query.gte('data_programada', dateFilter).lt('data_programada', nextDay.toISOString().split('T')[0]);
+                }
 
                 const { data } = await query;
                 setVisitas(data || []);
             } else {
                 let query = supabase
                     .from('rotas_ronda')
-                    .select('*, admin:admin_id(nome)')
+                    .select('*, admin:admin_id(nome), encerrado_por_user:encerrado_por(nome)')
                     .eq('cidade_id', targetCityId)
                     .order('created_at', { ascending: false });
 
@@ -104,7 +121,7 @@ export default function HistoricoPatrulhasPage() {
         // Header
         doc.setFontSize(18);
         doc.setTextColor(66, 99, 235);
-        doc.text('PMPA - Gestão Operacional', 14, 20);
+        doc.text('Patrulha Alerta - Gestão Operacional', 14, 20);
 
         doc.setFontSize(14);
         doc.setTextColor(100);
@@ -121,7 +138,7 @@ export default function HistoricoPatrulhasPage() {
         const tableRows = dataToExport.map((item: any) => {
             if (activeTab === 'visitas') {
                 return [
-                    format(new Date(item.data_programada + 'T12:00:00'), 'dd/MM/yyyy'),
+                    formatVisitDate(item.data_programada),
                     item.assistida?.nome_completo,
                     item.admin?.nome || 'Não designado',
                     item.iniciada_em ? `${format(new Date(item.iniciada_em), 'HH:mm')} - ${item.concluida_em ? format(new Date(item.concluida_em), 'HH:mm') : '...'}` : 'N/A',
@@ -258,90 +275,185 @@ export default function HistoricoPatrulhasPage() {
                     </button>
                 </div>
 
-                <div className="card overflow-hidden">
-                    <table className="w-full">
+                <div className="table-container">
+                    <table className="table">
                         <thead>
-                            <tr className="bg-tertiary text-left">
+                            <tr>
                                 {activeTab === 'visitas' ? (
                                     <>
-                                        <th className="p-4 text-xs uppercase font-bold text-muted">Data Programada</th>
-                                        <th className="p-4 text-xs uppercase font-bold text-muted">Assistida</th>
-                                        <th className="p-4 text-xs uppercase font-bold text-muted">Agente</th>
-                                        <th className="p-4 text-xs uppercase font-bold text-muted">Execução</th>
-                                        <th className="p-4 text-xs uppercase font-bold text-muted">Status</th>
+                                        <th>Data Programada</th>
+                                        <th>Assistida</th>
+                                        <th>Agente</th>
+                                        <th>Execução</th>
+                                        <th>Status</th>
                                     </>
                                 ) : (
                                     <>
-                                        <th className="p-4 text-xs uppercase font-bold text-muted">Criação</th>
-                                        <th className="p-4 text-xs uppercase font-bold text-muted">Agente Responsável</th>
-                                        <th className="p-4 text-xs uppercase font-bold text-muted">Duração</th>
-                                        <th className="p-4 text-xs uppercase font-bold text-muted text-center">PBs</th>
-                                        <th className="p-4 text-xs uppercase font-bold text-muted">Status</th>
+                                        <th>Criação</th>
+                                        <th>Agente Responsável</th>
+                                        <th>Duração</th>
+                                        <th className="text-center">PBs</th>
+                                        <th className="text-center">Pausas</th>
+                                        <th>Encerramento</th>
+                                        <th>Status</th>
+                                        <th></th>
                                     </>
                                 )}
                             </tr>
                         </thead>
                         <tbody>
                             {isLoading ? (
-                                <tr><td colSpan={5} className="p-10 text-center text-muted">Carregando histórico...</td></tr>
+                                <tr><td colSpan={activeTab === 'visitas' ? 5 : 8} className="p-10 text-center text-muted">Carregando histórico...</td></tr>
                             ) : (activeTab === 'visitas' ? filteredVisitas : filteredPatrulhas).length === 0 ? (
-                                <tr><td colSpan={5} className="p-10 text-center text-muted">Nenhum registro encontrado.</td></tr>
+                                <tr><td colSpan={activeTab === 'visitas' ? 5 : 8} className="p-10 text-center text-muted">Nenhum registro encontrado.</td></tr>
                             ) : (
                                 (activeTab === 'visitas' ? filteredVisitas : filteredPatrulhas).map((item: any) => (
-                                    <tr key={item.id} className="border-top hover:bg-[rgba(0,0,0,0.01)] transition-colors">
-                                        {activeTab === 'visitas' ? (
-                                            <>
-                                                <td className="p-4 text-sm font-medium">
-                                                    {format(new Date(item.data_programada + 'T12:00:00'), 'dd/MM/yyyy')}
+                                    <Fragment key={item.id}>
+                                        <tr className="border-top hover:bg-[rgba(0,0,0,0.01)] transition-colors">
+                                            {activeTab === 'visitas' ? (
+                                                <>
+                                                    <td className="text-sm font-medium">
+                                                        {formatVisitDate(item.data_programada)}
+                                                    </td>
+                                                    <td className="text-sm font-bold text-primary">
+                                                        {item.assistida?.nome_completo}
+                                                    </td>
+                                                    <td className="text-sm">
+                                                        {item.admin?.nome || 'Não designado'}
+                                                    </td>
+                                                    <td className="text-xs text-muted">
+                                                        {item.iniciada_em ? (
+                                                            <div>
+                                                                <div className="flex items-center gap-1"><Clock size={10} /> {format(new Date(item.iniciada_em), 'HH:mm')} - {item.concluida_em ? format(new Date(item.concluida_em), 'HH:mm') : '...'}</div>
+                                                            </div>
+                                                        ) : 'Não iniciada'}
+                                                    </td>
+                                                    <td>
+                                                        <span className={`badge badge-sm ${item.status === 'concluida' ? 'badge-success' :
+                                                            item.status === 'em_rota' ? 'badge-primary' : 'badge-secondary'
+                                                            }`}>
+                                                            {item.status.toUpperCase()}
+                                                        </span>
+                                                    </td>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <td className="text-sm font-medium">
+                                                        {format(new Date(item.created_at), 'dd/MM/yy HH:mm')}
+                                                    </td>
+                                                    <td className="text-sm font-bold">
+                                                        {item.admin?.nome || 'Agente'}
+                                                    </td>
+                                                    <td className="text-xs text-muted">
+                                                        {item.iniciada_em && item.finalizada_em ? (
+                                                            <div className="flex items-center gap-1">
+                                                                <Clock size={10} /> {format(new Date(item.iniciada_em), 'HH:mm')} até {format(new Date(item.finalizada_em), 'HH:mm')}
+                                                            </div>
+                                                        ) : '-'}
+                                                    </td>
+                                                    <td className="text-center font-bold text-primary">
+                                                        {item.assistidas_ids?.length || 0}
+                                                    </td>
+                                                    <td className="text-center">
+                                                        {item.pausas_count > 0 ? (
+                                                            <span className="badge badge-warning badge-sm">
+                                                                {item.pausas_count}x
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-muted">-</span>
+                                                        )}
+                                                    </td>
+                                                    <td className="text-xs">
+                                                        {item.encerrado_por_user?.nome ? (
+                                                            <div>
+                                                                <div className="font-medium">{item.encerrado_por_user.nome}</div>
+                                                                {item.tipo_encerramento === 'master' || item.tipo_encerramento === 'coordenador' ? (
+                                                                    <div className="flex items-center gap-1 text-warning">
+                                                                        <User size={10} />
+                                                                        <span className="text-xs">{item.tipo_encerramento.toUpperCase()}</span>
+                                                                    </div>
+                                                                ) : (
+                                                                    <span className="text-muted text-xs">Operador</span>
+                                                                )}
+                                                            </div>
+                                                        ) : (
+                                                            <span className="text-muted">-</span>
+                                                        )}
+                                                    </td>
+                                                    <td>
+                                                        <span className={`badge badge-sm ${item.status === 'finalizada' ? 'badge-success' : 'badge-primary'
+                                                            }`}>
+                                                            {item.status.toUpperCase()}
+                                                        </span>
+                                                    </td>
+                                                    <td>
+                                                        <button
+                                                            className="btn btn-ghost btn-sm"
+                                                            onClick={async () => {
+                                                                if (expandedPatrol === item.id) {
+                                                                    setExpandedPatrol(null);
+                                                                } else {
+                                                                    setExpandedPatrol(item.id);
+                                                                    if (!patrolCheckins[item.id]) {
+                                                                        const { data } = await supabase
+                                                                            .from('checkins_ronda')
+                                                                            .select('*, assistida:assistida_id(nome_completo)')
+                                                                            .eq('admin_id', item.admin_id)
+                                                                            .gte('data_hora', item.iniciada_em)
+                                                                            .lte('data_hora', item.finalizada_em || new Date().toISOString())
+                                                                            .order('data_hora', { ascending: true });
+                                                                        setPatrolCheckins(prev => ({ ...prev, [item.id]: data || [] }));
+                                                                    }
+                                                                }
+                                                            }}
+                                                        >
+                                                            {expandedPatrol === item.id ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                                                        </button>
+                                                    </td>
+                                                </>
+                                            )}
+                                        </tr>
+                                        {activeTab === 'patrulhas' && expandedPatrol === item.id && (
+                                            <tr>
+                                                <td colSpan={8} className="p-0">
+                                                    <div className="bg-tertiary p-4">
+                                                        <h4 className="font-bold text-sm mb-3 flex items-center gap-2">
+                                                            <MapPin size={14} /> Checkins desta Patrulha
+                                                        </h4>
+                                                        {patrolCheckins[item.id]?.length > 0 ? (
+                                                            <div className="grid gap-2">
+                                                                {patrolCheckins[item.id].map((checkin: any, idx: number) => (
+                                                                    <div key={checkin.id} className="bg-white p-3 rounded-lg flex items-center justify-between">
+                                                                        <div className="flex items-center gap-3">
+                                                                            <span className="badge badge-primary badge-sm">{idx + 1}</span>
+                                                                            <div>
+                                                                                <div className="font-medium text-sm">{checkin.assistida?.nome_completo || 'Assistida'}</div>
+                                                                                <div className="text-xs text-muted flex items-center gap-1">
+                                                                                    <Clock size={10} /> {format(new Date(checkin.data_hora), 'dd/MM HH:mm')}
+                                                                                </div>
+                                                                            </div>
+                                                                        </div>
+                                                                        <div className="flex items-center gap-3">
+                                                                            <div className="text-xs text-muted">
+                                                                                {checkin.tempo_permanencia_minutos != null
+                                                                                    ? <span className="badge badge-success badge-sm">{checkin.tempo_permanencia_minutos} min</span>
+                                                                                    : <span className="badge badge-secondary badge-sm">--</span>}
+                                                                            </div>
+                                                                            <div className="text-xs text-muted">
+                                                                                {checkin.distancia_residencia ? `${checkin.distancia_residencia}m` : '-'}
+                                                                            </div>
+                                                                        </div>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        ) : (
+                                                            <p className="text-sm text-muted">Carregando checkins...</p>
+                                                        )}
+                                                    </div>
                                                 </td>
-                                                <td className="p-4 text-sm font-bold text-primary">
-                                                    {item.assistida?.nome_completo}
-                                                </td>
-                                                <td className="p-4 text-sm">
-                                                    {item.admin?.nome || 'Não designado'}
-                                                </td>
-                                                <td className="p-4 text-xs text-muted">
-                                                    {item.iniciada_em ? (
-                                                        <div>
-                                                            <div className="flex items-center gap-1"><Clock size={10} /> {format(new Date(item.iniciada_em), 'HH:mm')} - {item.concluida_em ? format(new Date(item.concluida_em), 'HH:mm') : '...'}</div>
-                                                        </div>
-                                                    ) : 'Não iniciada'}
-                                                </td>
-                                                <td className="p-4">
-                                                    <span className={`badge badge-sm ${item.status === 'concluida' ? 'badge-success' :
-                                                        item.status === 'em_rota' ? 'badge-primary' : 'badge-secondary'
-                                                        }`}>
-                                                        {item.status.toUpperCase()}
-                                                    </span>
-                                                </td>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <td className="p-4 text-sm font-medium">
-                                                    {format(new Date(item.created_at), 'dd/MM/yy HH:mm')}
-                                                </td>
-                                                <td className="p-4 text-sm font-bold">
-                                                    {item.admin?.nome || 'Agente'}
-                                                </td>
-                                                <td className="p-4 text-xs text-muted">
-                                                    {item.iniciada_em && item.finalizada_em ? (
-                                                        <div className="flex items-center gap-1">
-                                                            <Clock size={10} /> {format(new Date(item.iniciada_em), 'HH:mm')} até {format(new Date(item.finalizada_em), 'HH:mm')}
-                                                        </div>
-                                                    ) : '-'}
-                                                </td>
-                                                <td className="p-4 text-center font-bold text-primary">
-                                                    {item.assistidas_ids?.length || 0}
-                                                </td>
-                                                <td className="p-4">
-                                                    <span className={`badge badge-sm ${item.status === 'finalizada' ? 'badge-success' : 'badge-primary'
-                                                        }`}>
-                                                        {item.status.toUpperCase()}
-                                                    </span>
-                                                </td>
-                                            </>
+                                            </tr>
                                         )}
-                                    </tr>
+                                    </Fragment>
                                 ))
                             )}
                         </tbody>

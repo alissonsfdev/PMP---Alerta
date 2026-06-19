@@ -19,10 +19,15 @@ import {
     Building2,
     User,
     Calendar,
-    History
+    History,
+    Volume2,
+    VolumeX,
+    FileText,
+    FileBarChart
 } from 'lucide-react';
 import useAuthStore from '../store/authStore';
 import CitySelector from './CitySelector';
+import { useSosAlarm } from '../hooks/useSosAlarm';
 
 interface LayoutProps {
     children: React.ReactNode;
@@ -31,13 +36,24 @@ interface LayoutProps {
 export default function Layout({ children }: LayoutProps) {
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [mapFullscreen, setMapFullscreen] = useState(false);
+    const { profile, logout } = useAuthStore();
     const [darkMode, setDarkMode] = useState(() => {
         const saved = localStorage.getItem('pmp-theme');
-        return saved === 'dark';
+        if (saved) return saved === 'dark';
+        // Sem preferência salva: assistida = dark, demais = light
+        return profile?.tipo === 'assistida';
     });
     const location = useLocation();
     const navigate = useNavigate();
-    const { profile, logout } = useAuthStore();
+
+    // Quando o perfil carregar, definir tema padrão se não houver preferência salva
+    useEffect(() => {
+        const saved = localStorage.getItem('pmp-theme');
+        if (!saved && profile) {
+            const defaultDark = profile.tipo === 'assistida';
+            setDarkMode(defaultDark);
+        }
+    }, [profile]);
 
     useEffect(() => {
         const handleMapFullscreen = (e: Event) => setMapFullscreen((e as CustomEvent).detail);
@@ -66,46 +82,65 @@ export default function Layout({ children }: LayoutProps) {
     }, [logout, navigate]);
 
     const isAssistida = profile?.tipo === 'assistida';
+    const isPostoFixo = profile?.tipo === 'posto_fixo';
+    const { muted: sireneMuted, toggleMute: toggleSireneMute } = useSosAlarm();
 
     const menuSections = [
         {
             title: 'Operação S.O.S',
             items: [
-                { to: '/dashboard', label: 'Painel Central', icon: LayoutDashboard, roles: ['master', 'coordenador', 'admin'] },
-                { to: '/mapa', label: 'Mapa Interativo', icon: Map, roles: ['master', 'coordenador', 'admin'] },
-                { to: '/sos', label: 'Alertas de Emergência', icon: AlertTriangle, roles: ['master', 'coordenador', 'admin'], badge: true },
+                { to: '/dashboard', label: 'Painel Central', icon: LayoutDashboard, roles: ['master', 'coordenador', 'admin', 'operador'] },
+                { to: '/mapa', label: 'Mapa Interativo', icon: Map, roles: ['master', 'coordenador', 'admin', 'operador'] },
+                { to: '/sos', label: 'Alertas de Emergência', icon: AlertTriangle, roles: ['master', 'coordenador', 'admin', 'operador'], badge: true },
             ]
         },
         {
             title: 'Patrulhas',
             items: [
-                { to: '/planejamento', label: 'Patrulha Inteligente', icon: Calendar, roles: ['master', 'coordenador', 'admin'] },
-                { to: '/visitas', label: 'Visitas Agendadas', icon: Navigation, roles: ['master', 'coordenador', 'admin'] },
-                { to: '/checkins', label: 'Registro de Check-ins', icon: ClipboardCheck, roles: ['master', 'coordenador', 'admin'] },
-                { to: '/historico', label: 'Histórico Operacional', icon: History, roles: ['master', 'coordenador', 'admin'] },
+                { to: '/planejamento', label: 'Patrulha Inteligente', icon: Calendar, roles: ['master', 'coordenador', 'admin', 'operador'] },
+                { to: '/visitas', label: 'Visitas Agendadas', icon: Navigation, roles: ['master', 'coordenador', 'admin', 'operador'] },
+                { to: '/historico-visitas', label: 'Histórico de Visitas', icon: History, roles: ['master', 'coordenador', 'admin', 'operador'] },
+                { to: '/historico', label: 'Histórico Operacional', icon: History, roles: ['master', 'coordenador', 'admin', 'operador'] },
+                { to: '/historico-postos', label: 'Histórico Postos Fixos', icon: Building2, roles: ['master', 'coordenador'] },
             ]
         },
         {
             title: 'Registros',
             items: [
-                { to: '/assistidas', label: 'Base de Assistidas', icon: Users, roles: ['master', 'coordenador', 'admin'] },
-                { to: '/agressores', label: 'Base de Agressores', icon: Shield, roles: ['master', 'coordenador', 'admin'] },
+                { to: '/assistidas', label: 'Base de Assistidas', icon: Users, roles: ['master', 'coordenador'] },
+                { to: '/postos-fixos', label: 'Postos Fixos', icon: Building2, roles: ['master', 'coordenador'] },
+                { to: '/agressores', label: 'Base de Agressores', icon: Shield, roles: ['master', 'coordenador'] },
             ]
         },
         {
             title: 'Administração',
             items: [
-                { to: '/equipe', label: 'Gestão da Equipe', icon: Shield, roles: ['master', 'coordenador', 'admin'] },
-                { to: '/notificacoes', label: 'Notificações (Push)', icon: Bell, roles: ['master', 'coordenador', 'admin'] },
+                { to: '/equipe', label: 'Gestão da Equipe', icon: Shield, roles: ['master', 'coordenador'] },
+                { to: '/notificacoes', label: 'Notificações (Push)', icon: Bell, roles: ['master', 'coordenador'] },
+                { to: '/relatorios', label: 'Relatórios', icon: FileBarChart, roles: ['master', 'coordenador'] },
+                { to: '/auditoria', label: 'Auditoria', icon: FileText, roles: ['master', 'coordenador'] },
                 { to: '/cidades', label: 'Gerir Cidades', icon: Building2, roles: ['master'] },
-                { to: '/configuracoes', label: 'Configurações Globais', icon: Settings, roles: ['master', 'coordenador', 'admin'] },
+                { to: '/configuracoes', label: 'Configurações Globais', icon: Settings, roles: ['master', 'coordenador'] },
+            ]
+        },
+        {
+            title: 'Conta',
+            items: [
+                { to: '/meu-perfil', label: 'Meu Perfil', icon: User, roles: ['master', 'coordenador', 'admin', 'operador'] },
             ]
         }
     ];
 
     const assistidaNavItems = [
         { to: '/dashboard', label: 'Botão Girassol', icon: AlertTriangle, roles: ['assistida'] },
+        { to: '/minhas-visitas', label: 'Minhas Visitas', icon: Calendar, roles: ['assistida'] },
+        { to: '/minhas-notificacoes', label: 'Minhas Notificações', icon: Bell, roles: ['assistida'] },
         { to: '/perfil', label: 'Meu Perfil', icon: User, roles: ['assistida'] },
+    ];
+
+    const postoFixoNavItems = [
+        { to: '/posto-fixo/sos', label: 'Emergência SOS', icon: AlertTriangle },
+        { to: '/meu-perfil', label: 'Meu Perfil', icon: User },
     ];
 
     // Pre-filter sections
@@ -145,7 +180,7 @@ export default function Layout({ children }: LayoutProps) {
                 <div className="sidebar-header">
                     <img src="/pwa-512x512.png" alt="Logo" className="sidebar-logo-img" style={{ width: 40, height: 40, borderRadius: 'var(--radius-md)' }} />
                     <div>
-                        <div className="sidebar-title">PMPA</div>
+                        <div className="sidebar-title">Patrulha Alerta</div>
                         <div className="sidebar-subtitle">Gestão Operacional</div>
                     </div>
                 </div>
@@ -154,7 +189,17 @@ export default function Layout({ children }: LayoutProps) {
 
                 <nav className="sidebar-nav">
                     <div className="sidebar-section">
-                        {isAssistida ? (
+                        {isPostoFixo ? (
+                            <>
+                                <div className="sidebar-section-title">Meu Acesso</div>
+                                {postoFixoNavItems.map((item) => (
+                                    <NavLink key={item.to} to={item.to} className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}>
+                                        <item.icon className="sidebar-link-icon" size={20} />
+                                        <span>{item.label}</span>
+                                    </NavLink>
+                                ))}
+                            </>
+                        ) : isAssistida ? (
                             <>
                                 <div className="sidebar-section-title">Meu Acesso</div>
                                 {assistidaNavItems.map((item) => (
@@ -199,7 +244,16 @@ export default function Layout({ children }: LayoutProps) {
                             </div>
                         </div>
                     </div>
-                    <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
+                    <div className="sidebar-footer-actions">
+                        {!isAssistida && !isPostoFixo && (
+                            <button
+                                className={`btn btn-sm ${sireneMuted ? 'btn-ghost' : 'btn-danger'}`}
+                                onClick={toggleSireneMute}
+                                title={sireneMuted ? 'Ativar sirene SOS' : 'Silenciar sirene SOS'}
+                            >
+                                {sireneMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                            </button>
+                        )}
                         <button
                             className="btn btn-ghost btn-sm"
                             onClick={() => setDarkMode(!darkMode)}

@@ -1,4 +1,4 @@
-﻿import { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     Users,
@@ -12,7 +12,12 @@ import {
     Calendar,
     Edit
 } from 'lucide-react';
-import { format } from 'date-fns';
+import { format, subDays, startOfDay, endOfDay } from 'date-fns';
+import { ptBR } from 'date-fns/locale';
+import {
+    BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+    PieChart, Pie, Cell, LineChart, Line, Legend,
+} from 'recharts';
 import { supabase } from '../lib/supabase';
 import useAuthStore from '../store/authStore';
 import type { DashboardStats } from '../types';
@@ -41,6 +46,14 @@ export default function DashboardPage() {
     const [showEditModal, setShowEditModal] = useState(false);
     const [editingAssistidaId, setEditingAssistidaId] = useState<string | null>(null);
 
+    // Chart data states
+    const [sosChartData, setSosChartData] = useState<{ dia: string; count: number }[]>([]);
+    const [checkinsChartData, setCheckinsChartData] = useState<{ dia: string; checkins: number }[]>([]);
+    const [riskChartData, setRiskChartData] = useState<{ name: string; value: number; color: string }[]>([]);
+    const [statusChartData, setStatusChartData] = useState<{ name: string; value: number; color: string }[]>([]);
+
+    const CHART_COLORS = ['#5c7cfa', '#40c057', '#fd7e14', '#fa5252', '#7950f2', '#339af0'];
+
     const targetCityId = isMaster ? (selectedCityId || profile?.cidade_id) : profile?.cidade_id;
 
     useEffect(() => {
@@ -53,6 +66,7 @@ export default function DashboardPage() {
 
     useEffect(() => {
         if (profile) fetchDashboardData();
+        if (profile) fetchChartData();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedCityId, profile?.cidade_id, profile?.id]);
 
@@ -74,6 +88,7 @@ export default function DashboardPage() {
             checkinsTodayResult,
             rondasResult,
             cidadesResult,
+            visitsTodayResult,
         ] = await Promise.allSettled([
             // 1. Assistidas
             withCity(supabase.from('assistidas').select('id, ativa, medida_fim, medida_indeterminada, nome_completo, updated_at', { count: 'exact' })),
@@ -99,10 +114,10 @@ export default function DashboardPage() {
         const checkinsHojeCount = checkinsTodayResult.status === 'fulfilled' ? (checkinsTodayResult.value?.count || 0) : 0;
         const rondasHojeCount = rondasResult.status === 'fulfilled' ? (rondasResult.value?.count || 0) : 0;
         const cidadesCount = cidadesResult.status === 'fulfilled' ? (cidadesResult.value?.count || 0) : 0;
-        const visitsTodayData = (arguments[0] as any)[6]?.status === 'fulfilled' ? (arguments[0] as any)[6].value?.data || [] : [];
+        const visitsTodayData = visitsTodayResult.status === 'fulfilled' ? (visitsTodayResult.value?.data || []) : [];
 
         // Log errors for debugging
-        [assistidasResult, sosResult, checkinsRecentResult, checkinsTodayResult, rondasResult].forEach((r, i) => {
+        [assistidasResult, sosResult, checkinsRecentResult, checkinsTodayResult, rondasResult, cidadesResult, visitsTodayResult].forEach((r, i) => {
             if (r.status === 'rejected') console.error(`[Dashboard] Query ${i} failed:`, r.reason);
             if (r.status === 'fulfilled' && r.value?.error) console.error(`[Dashboard] Query ${i} error:`, r.value.error);
         });
@@ -145,6 +160,91 @@ export default function DashboardPage() {
             assistidasPendentes: pending.length,
             tempoMedioRonda: 0,
         });
+    };
+
+    // ─── Chart Data ───
+    const fetchChartData = async () => {
+        const withCity = (query: any) => targetCityId ? query.eq('cidade_id', targetCityId) : query;
+        const days = 14;
+        const since = subDays(new Date(), days).toISOString();
+
+        const [sosRes, checkinsRes, agressoresRes, assistidasRes] = await Promise.allSettled([
+            withCity(supabase.from('alertas_sos').select('created_at').gte('created_at', since)),
+            withCity(supabase.from('checkins_ronda').select('created_at').gte('created_at', since)),
+            withCity(supabase.from('agressores').select('nivel_risco').eq('ativo', true)),
+            withCity(supabase.from('assistidas').select('ativa, medida_fim, medida_indeterminada')),
+        ]);
+
+        // SOS por dia
+        const sosData2 = sosRes.status === 'fulfilled' ? (sosRes.value?.data || []) : [];
+        const sosByDay: Record<string, number> = {};
+        for (let i = days - 1; i >= 0; i--) {
+            const d = format(subDays(new Date(), i), 'dd/MM', { locale: ptBR });
+            sosByDay[d] = 0;
+        }
+        sosData2.forEach((s: any) => {
+            const d = format(new Date(s.created_at), 'dd/MM', { locale: ptBR });
+            if (sosByDay[d] !== undefined) sosByDay[d]++;
+        });
+        setSosChartData(Object.entries(sosByDay).map(([dia, count]) => ({ dia, count })));
+
+        // Check-ins por dia
+        const checkinsData2 = checkinsRes.status === 'fulfilled' ? (checkinsRes.value?.data || []) : [];
+        const ciByDay: Record<string, number> = {};
+        for (let i = days - 1; i >= 0; i--) {
+            const d = format(subDays(new Date(), i), 'dd/MM', { locale: ptBR });
+            ciByDay[d] = 0;
+        }
+        checkinsData2.forEach((c: any) => {
+            const d = format(new Date(c.created_at), 'dd/MM', { locale: ptBR });
+            if (ciByDay[d] !== undefined) ciByDay[d]++;
+        });
+        setCheckinsChartData(Object.entries(ciByDay).map(([dia, checkins]) => ({ dia, checkins })));
+
+        // Risco dos agressores
+        const agressoresData2 = agressoresRes.status === 'fulfilled' ? (agressoresRes.value?.data || []) : [];
+        const riskMap: Record<string, number> = { baixo: 0, medio: 0, alto: 0, critico: 0 };
+        agressoresData2.forEach((a: any) => { if (riskMap[a.nivel_risco] !== undefined) riskMap[a.nivel_risco]++; });
+        const riskColors: Record<string, string> = { baixo: '#40c057', medio: '#fd7e14', alto: '#fa5252', critico: '#e03131' };
+        const riskLabels: Record<string, string> = { baixo: 'Baixo', medio: 'Médio', alto: 'Alto', critico: 'Crítico' };
+        setRiskChartData(Object.entries(riskMap).filter(([, v]) => v > 0).map(([k, v]) => ({
+            name: riskLabels[k], value: v, color: riskColors[k],
+        })));
+
+        // Status das assistidas
+        const assistidasAll2 = assistidasRes.status === 'fulfilled' ? (assistidasRes.value?.data || []) : [];
+        const now2 = new Date();
+        let ativasCount = 0, inativasCount = 0, vencidasCount = 0, indetermCount = 0;
+        assistidasAll2.forEach((a: any) => {
+            if (!a.ativa) { inativasCount++; return; }
+            if (a.medida_indeterminada) { indetermCount++; return; }
+            if (a.medida_fim && new Date(a.medida_fim) < now2) { vencidasCount++; return; }
+            ativasCount++;
+        });
+        setStatusChartData([
+            { name: 'Ativas', value: ativasCount, color: '#40c057' },
+            { name: 'Indeterminadas', value: indetermCount, color: '#7950f2' },
+            { name: 'Vencidas', value: vencidasCount, color: '#fa5252' },
+            { name: 'Inativas', value: inativasCount, color: '#868e96' },
+        ].filter(d => d.value > 0));
+    };
+
+    const CustomTooltip = ({ active, payload, label }: any) => {
+        if (!active || !payload?.length) return null;
+        return (
+            <div style={{
+                background: 'var(--bg-card)', border: '1px solid var(--border-color)',
+                borderRadius: 'var(--radius-md)', padding: '0.5rem 0.75rem',
+                boxShadow: 'var(--shadow-md)', fontSize: 'var(--font-size-xs)',
+            }}>
+                <div style={{ fontWeight: 600, marginBottom: '0.25rem' }}>{label}</div>
+                {payload.map((p: any, i: number) => (
+                    <div key={i} style={{ color: p.color || 'var(--text-secondary)' }}>
+                        {p.name}: <strong>{p.value}</strong>
+                    </div>
+                ))}
+            </div>
+        );
     };
 
     const tempoDecorrido = (created: string) => {
@@ -292,8 +392,122 @@ export default function DashboardPage() {
                     </>
                 )}
 
+                {/* ─── Gráficos e Indicadores Visuais ─── */}
+                <h3 style={{ margin: '1.5rem 0 1rem', fontWeight: 700, fontSize: 'var(--font-size-lg)' }}>
+                    Indicadores Visuais — Últimos 14 dias
+                </h3>
+                <div className="responsive-grid">
+                    {/* SOS Trend */}
+                    <div className="card">
+                        <div className="card-header">
+                            <h3 className="card-title">Alertas SOS por Dia</h3>
+                            <span className="badge badge-danger">{sosChartData.reduce((s, d) => s + d.count, 0)} total</span>
+                        </div>
+                        <div style={{ width: '100%', height: 220 }}>
+                            <ResponsiveContainer width="100%" height="100%">
+                                <LineChart data={sosChartData}>
+                                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
+                                    <XAxis dataKey="dia" tick={{ fontSize: 10 }} stroke="var(--text-muted)" />
+                                    <YAxis allowDecimals={false} tick={{ fontSize: 10 }} stroke="var(--text-muted)" />
+                                    <Tooltip content={<CustomTooltip />} />
+                                    <Line
+                                        type="monotone" dataKey="count" name="SOS"
+                                        stroke="#fa5252" strokeWidth={2} dot={{ r: 3, fill: '#fa5252' }}
+                                        activeDot={{ r: 5 }}
+                                    />
+                                </LineChart>
+                            </ResponsiveContainer>
+                        </div>
+                    </div>
+
+                    {/* Check-ins por dia */}
+                    <div className="card">
+                        <div className="card-header">
+                            <h3 className="card-title">Check-ins por Dia</h3>
+                            <span className="badge badge-success">{checkinsChartData.reduce((s, d) => s + d.checkins, 0)} total</span>
+                        </div>
+                        <div style={{ width: '100%', height: 220 }}>
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart data={checkinsChartData}>
+                                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
+                                    <XAxis dataKey="dia" tick={{ fontSize: 10 }} stroke="var(--text-muted)" />
+                                    <YAxis allowDecimals={false} tick={{ fontSize: 10 }} stroke="var(--text-muted)" />
+                                    <Tooltip content={<CustomTooltip />} />
+                                    <Bar dataKey="checkins" name="Check-ins" fill="#5c7cfa" radius={[4, 4, 0, 0]} />
+                                </BarChart>
+                            </ResponsiveContainer>
+                        </div>
+                    </div>
+
+                    {/* Distribuição de Risco */}
+                    <div className="card">
+                        <div className="card-header">
+                            <h3 className="card-title">Risco dos Agressores</h3>
+                        </div>
+                        <div style={{ width: '100%', height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            {riskChartData.length === 0 ? (
+                                <div className="text-sm text-muted">Nenhum agressor cadastrado</div>
+                            ) : (
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <PieChart>
+                                        <Pie
+                                            data={riskChartData} dataKey="value" nameKey="name"
+                                            cx="50%" cy="50%" outerRadius={75} innerRadius={40}
+                                            label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                                            labelLine={false}
+                                            style={{ fontSize: 10 }}
+                                        >
+                                            {riskChartData.map((entry, idx) => (
+                                                <Cell key={idx} fill={entry.color} />
+                                            ))}
+                                        </Pie>
+                                        <Tooltip content={<CustomTooltip />} />
+                                        <Legend
+                                            verticalAlign="bottom" height={30}
+                                            formatter={(value: string) => <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{value}</span>}
+                                        />
+                                    </PieChart>
+                                </ResponsiveContainer>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Status das Assistidas */}
+                    <div className="card">
+                        <div className="card-header">
+                            <h3 className="card-title">Status das Medidas</h3>
+                        </div>
+                        <div style={{ width: '100%', height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            {statusChartData.length === 0 ? (
+                                <div className="text-sm text-muted">Nenhuma assistida cadastrada</div>
+                            ) : (
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <PieChart>
+                                        <Pie
+                                            data={statusChartData} dataKey="value" nameKey="name"
+                                            cx="50%" cy="50%" outerRadius={75} innerRadius={40}
+                                            label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                                            labelLine={false}
+                                            style={{ fontSize: 10 }}
+                                        >
+                                            {statusChartData.map((entry, idx) => (
+                                                <Cell key={idx} fill={entry.color} />
+                                            ))}
+                                        </Pie>
+                                        <Tooltip content={<CustomTooltip />} />
+                                        <Legend
+                                            verticalAlign="bottom" height={30}
+                                            formatter={(value: string) => <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{value}</span>}
+                                        />
+                                    </PieChart>
+                                </ResponsiveContainer>
+                            )}
+                        </div>
+                    </div>
+                </div>
+
                 {/* Recent Activity */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem', marginTop: '1.5rem' }}>
+                <div className="responsive-grid" style={{ marginTop: '1.5rem' }}>
                     <div className="card">
                         <div className="card-header">
                             <h3 className="card-title">Validade de Medidas</h3>
@@ -459,7 +673,7 @@ export default function DashboardPage() {
                                             </div>
                                         </div>
                                         <span className={`badge badge-sm ${v.status === 'concluida' ? 'badge-success' :
-                                                v.status === 'em_rota' ? 'badge-primary' : 'badge-neutral'
+                                            v.status === 'em_rota' ? 'badge-primary' : 'badge-neutral'
                                             }`}>
                                             {v.status === 'concluida' ? 'OK' : v.status === 'em_rota' ? 'EM ROTA' : 'PENDENTE'}
                                         </span>

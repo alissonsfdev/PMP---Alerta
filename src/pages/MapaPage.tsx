@@ -20,12 +20,16 @@ import {
     FileText,
     Globe,
     Map as MapIcon,
-    Layout
+    Layout,
+    Building2,
+    Users,
+    ChevronDown,
+    ChevronUp
 } from 'lucide-react';
 import { format } from 'date-fns';
 import useAuthStore from '../store/authStore';
 import { supabase } from '../lib/supabase';
-import { startPatrolTracking, stopPatrolTracking, isPatrolling, setAssistidasForCheckin, getPatrolProgress, haversineMeters } from '../services/patrolService';
+import { startPatrolTracking, stopPatrolTracking, isPatrolling, getPatrolProgress, haversineMeters } from '../services/patrolService';
 import { getSosRedisLocation } from '../lib/redis';
 // @ts-ignore
 import 'leaflet-rotate-map';
@@ -106,6 +110,32 @@ const ICON_ADMIN_OFFSET = L.divIcon({
     popupAnchor: [16, -36],
 });
 
+// Ícones para postos fixos por tipo
+const POSTO_TIPO_EMOJI: Record<string, string> = {
+    escola: '🏫',
+    hospital: '🏥',
+    posto_saude: '💊',
+    predio_publico: '🏛️',
+};
+
+function createPostoFixoIcon(tipo: string) {
+    const emoji = POSTO_TIPO_EMOJI[tipo] || '📍';
+    return L.divIcon({
+        className: 'posto-fixo-icon',
+        html: `<div style="
+            width:32px;height:32px;border-radius:8px;
+            background:linear-gradient(135deg,#20c997,#12b886);
+            border:2px solid #fff;
+            box-shadow:0 2px 8px rgba(0,0,0,0.3);
+            display:flex;align-items:center;justify-content:center;
+            color:white;font-size:16px;
+        ">${emoji}</div>`,
+        iconSize: [32, 32],
+        iconAnchor: [16, 16],
+        popupAnchor: [0, -18],
+    });
+}
+
 interface MapMarker {
     id: string;
     cidade_id: string;
@@ -125,12 +155,30 @@ interface MapMarker {
     sosLngAtual?: number;
 }
 
+interface PostoFixo {
+    id: string;
+    nome: string;
+    tipo: string;
+    latitude: number;
+    longitude: number;
+    ativo: boolean;
+}
+
 interface AdminLocation {
     admin_id: string;
     nome: string;
     latitude: number;
     longitude: number;
     is_patrolling: boolean;
+    patrol_visited?: number;
+    patrol_total?: number;
+    patrol_cycle?: number;
+    patrol_dwell_start?: string | null;
+    patrol_dwell_required_s?: number | null;
+    patrol_target_name?: string | null;
+    patrol_fila_restante?: number;
+    patrol_checkins_realizados?: number;
+    patrol_assistida_atual_id?: string | null;
 }
 
 export default function MapaPage() {
@@ -143,7 +191,8 @@ export default function MapaPage() {
     const navigate = useNavigate();
     const isMaster = profile?.tipo === 'master';
     const [isFullscreen, setIsFullscreen] = useState(false);
-    const [showPanel, setShowPanel] = useState(true);
+    const [showPanel, setShowPanel] = useState(false);
+    const [legendExpanded, setLegendExpanded] = useState(false);
     const [selectedMarker, setSelectedMarker] = useState<MapMarker | null>(null);
     const [userPosition, setUserPosition] = useState<[number, number] | null>(null);
     const [routeActive, setRouteActive] = useState(false);
@@ -152,10 +201,17 @@ export default function MapaPage() {
     const [adminLocations, setAdminLocations] = useState<AdminLocation[]>([]);
     const adminLayerRef = useRef<L.LayerGroup | null>(null);
     const [patrolActive, setPatrolActive] = useState(isPatrolling());
+    const [patrolModo, setPatrolModo] = useState<'assistidas' | 'postos_fixos'>('assistidas');
+    const [showPatrolModeModal, setShowPatrolModeModal] = useState(false);
     const [mapMode, setMapMode] = useState<'street' | 'satellite'>('street');
     const [isFollowingOperator, setIsFollowingOperator] = useState(true);
     const tileLayerRef = useRef<L.TileLayer | null>(null);
     const [currentHeading, setCurrentHeading] = useState(0);
+
+    // Postos fixos
+    const [postosFixos, setPostosFixos] = useState<PostoFixo[]>([]);
+    const postosLayerRef = useRef<L.LayerGroup | null>(null);
+    const postoMarkersMapRef = useRef<Map<string, L.Marker>>(new Map());
 
     // Referências para gerenciar instâncias de markers e não destruí-los/re-criá-los:
     const assistidaMarkersMapRef = useRef<Map<string, L.Marker>>(new Map());
@@ -369,13 +425,14 @@ export default function MapaPage() {
         const targetCityId = isMaster ? (selectedCityId || profile?.cidade_id) : profile?.cidade_id;
 
         // Fetch Assistidas (inclui localização temporária e foto)
-        let assistidasQuery = supabase.from('assistidas').select('id, nome_completo, endereco, latitude_residencia, longitude_residencia, medida_fim, medida_indeterminada, temp_latitude, temp_longitude, temp_location_until, foto_url, cidade_id').not('latitude_residencia', 'is', null);
+        // Não filtrar por latitude_residencia is not null — SOS ativos podem ter lat/lng própria
+        let assistidasQuery = supabase.from('assistidas').select('id, nome_completo, endereco, latitude_residencia, longitude_residencia, medida_fim, medida_indeterminada, temp_latitude, temp_longitude, temp_location_until, foto_url, cidade_id');
         if (targetCityId) {
             assistidasQuery = assistidasQuery.eq('cidade_id', targetCityId);
         }
 
         // Fetch active SOS
-        let sosQuery = supabase.from('alertas_sos').select('id, assistida_id, status, admin_responsavel_id, chegou_local_em, latitude_atual, longitude_atual').in('status', ['ativo', 'confirmado', 'em_deslocamento', 'no_local']);
+        let sosQuery = supabase.from('alertas_sos').select('id, assistida_id, status, admin_responsavel_id, chegou_local_em, latitude_atual, longitude_atual, latitude_inicial, longitude_inicial').in('status', ['ativo', 'confirmado', 'em_deslocamento', 'no_local']);
         if (targetCityId) {
             sosQuery = sosQuery.eq('cidade_id', targetCityId);
         }
@@ -394,8 +451,11 @@ export default function MapaPage() {
                 activeSOSStatusMap.set(s.assistida_id, s.status);
                 activeSOSAdminMap.set(s.assistida_id, s.admin_responsavel_id);
                 activeSOSChegouEmMap.set(s.assistida_id, s.chegou_local_em);
-                if (s.latitude_atual && s.longitude_atual) {
-                    activeSOSLocationMap.set(s.assistida_id, { lat: s.latitude_atual, lng: s.longitude_atual });
+                // Priorizar latitude_atual, fallback para latitude_inicial
+                const lat = s.latitude_atual || s.latitude_inicial;
+                const lng = s.longitude_atual || s.longitude_inicial;
+                if (lat && lng) {
+                    activeSOSLocationMap.set(s.assistida_id, { lat, lng });
                 }
             });
 
@@ -408,7 +468,8 @@ export default function MapaPage() {
             prevAtivosRef.current = resSOS.data ? resSOS.data.length : 0;
 
             const now = new Date();
-            const arr = resAssistidas.data.map(ast => {
+            const arr: MapMarker[] = [];
+            resAssistidas.data.forEach(ast => {
                 // Usar localização temporária se estiver ativa
                 const tempActive = ast.temp_latitude && ast.temp_longitude && ast.temp_location_until && new Date(ast.temp_location_until) > now;
 
@@ -417,12 +478,15 @@ export default function MapaPage() {
                 const useLat = sosLocation ? sosLocation.lat : (tempActive ? Number(ast.temp_latitude) : ast.latitude_residencia);
                 const useLng = sosLocation ? sosLocation.lng : (tempActive ? Number(ast.temp_longitude) : ast.longitude_residencia);
 
+                // Pular assistidas sem nenhuma coordenada válida
+                if (!useLat || !useLng) return;
+
                 const isIndeterminate = !!ast.medida_indeterminada;
                 const isVencida = !isIndeterminate && ast.medida_fim && new Date(ast.medida_fim) < new Date(new Date().setHours(0, 0, 0, 0));
                 const measureStatus = isIndeterminate ? 'indeterminada' : (isVencida ? 'vencida' : 'valida');
                 const isSos = activeSOSMap.has(ast.id);
 
-                return {
+                arr.push({
                     id: ast.id,
                     cidade_id: ast.cidade_id,
                     lat: useLat,
@@ -437,8 +501,8 @@ export default function MapaPage() {
                     sosStatus: activeSOSStatusMap.get(ast.id),
                     sosAdminId: activeSOSAdminMap.get(ast.id),
                     sosChegouLocalEm: activeSOSChegouEmMap.get(ast.id),
-                };
-            }) as MapMarker[];
+                });
+            });
 
             setMarkers(arr);
         }
@@ -506,6 +570,7 @@ export default function MapaPage() {
         markersLayerRef.current = L.layerGroup().addTo(map);
         routeLayerRef.current = L.layerGroup().addTo(map);
         adminLayerRef.current = L.layerGroup().addTo(map);
+        postosLayerRef.current = L.layerGroup().addTo(map);
 
         // Geolocation listener for operator follow/rotate
         let watchId: number | null = null;
@@ -701,6 +766,69 @@ export default function MapaPage() {
         }
     }, [markers, focusId, sosTrackingId, currentTime, profile?.id]);
 
+    // ---- Postos Fixos on map ----
+    useEffect(() => {
+        const fetchPostos = async () => {
+            const targetCityId = isMaster ? (selectedCityId || profile?.cidade_id) : profile?.cidade_id;
+            let query = supabase.from('postos_fixos').select('id, nome, tipo, latitude, longitude, ativo').eq('ativo', true);
+            if (targetCityId) query = query.eq('cidade_id', targetCityId);
+            const { data } = await query;
+            if (data) setPostosFixos(data as PostoFixo[]);
+        };
+        fetchPostos();
+        const ch = supabase
+            .channel('postos_fixos_realtime')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'postos_fixos' }, () => fetchPostos())
+            .subscribe();
+        return () => { supabase.removeChannel(ch); };
+    }, [selectedCityId, profile?.cidade_id]);
+
+    // Render postos fixos markers
+    useEffect(() => {
+        if (!postosLayerRef.current) return;
+        const currentIds = new Set<string>();
+        postosFixos.forEach(p => {
+            if (!p.latitude || !p.longitude) return;
+            currentIds.add(p.id);
+            const icon = createPostoFixoIcon(p.tipo);
+            const tipoLabel = p.tipo === 'escola' ? 'Escola' : p.tipo === 'hospital' ? 'Hospital' : p.tipo === 'posto_saude' ? 'Posto de Saúde' : 'Prédio Público';
+            const popupHtml = `<div style="min-width:200px">
+                <strong>${POSTO_TIPO_EMOJI[p.tipo] || '📍'} ${p.nome}</strong><br/>
+                <span style="color:#20c997;font-size:12px">${tipoLabel}</span>
+                <div style="margin-top:6px;font-size:11px;color:#868e96">📍 ${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)}</div>
+                <div style="margin-top:8px;display:flex;gap:6px">
+                    <a href="https://www.google.com/maps/dir/?api=1&destination=${p.latitude},${p.longitude}&travelmode=driving"
+                       target="_blank" rel="noopener"
+                       style="flex:1;text-align:center;font-size:12px;color:white;background:#4263eb;padding:6px 8px;border-radius:4px;text-decoration:none;font-weight:600;display:flex;align-items:center;justify-content:center;gap:4px">
+                      📍 Google Maps
+                    </a>
+                    <a href="https://www.waze.com/ul?ll=${p.latitude},${p.longitude}&navigate=yes"
+                       target="_blank" rel="noopener"
+                       style="flex:1;text-align:center;font-size:12px;color:white;background:#33ccff;padding:6px 8px;border-radius:4px;text-decoration:none;font-weight:600;display:flex;align-items:center;justify-content:center;gap:4px">
+                      🗺️ Waze
+                    </a>
+                </div>
+            </div>`;
+            let marker = postoMarkersMapRef.current.get(p.id);
+            if (!marker) {
+                marker = L.marker([p.latitude, p.longitude], { icon, zIndexOffset: 500 });
+                marker.addTo(postosLayerRef.current!);
+                marker.bindPopup(popupHtml);
+                postoMarkersMapRef.current.set(p.id, marker);
+            } else {
+                marker.setLatLng([p.latitude, p.longitude]);
+                marker.setIcon(icon);
+                marker.setPopupContent(popupHtml);
+            }
+        });
+        for (const [id, marker] of postoMarkersMapRef.current.entries()) {
+            if (!currentIds.has(id)) {
+                postosLayerRef.current.removeLayer(marker);
+                postoMarkersMapRef.current.delete(id);
+            }
+        }
+    }, [postosFixos]);
+
     // ---- Admin locations on map ----
     useEffect(() => {
         const fetchAdminLocations = async () => {
@@ -733,12 +861,54 @@ export default function MapaPage() {
             const isColliding = markers.some(m => haversineMeters(lat, lng, m.lat, m.lng) < 40);
             const icon = isColliding ? ICON_ADMIN_OFFSET : ICON_ADMIN;
 
-            const popupHtml = `<div style="min-width:140px">
-                <strong>🛡️ ${al.nome || 'Agente'}</strong><br/>
-                <span style="color:#1971c2;font-size:12px">Em patrulha</span>
+            // Build dwell progress
+            let dwellInfo = '';
+            if (al.patrol_dwell_start && al.patrol_dwell_required_s) {
+                const elapsed = Math.floor((Date.now() - new Date(al.patrol_dwell_start).getTime()) / 1000);
+                const required = al.patrol_dwell_required_s;
+                const pct = Math.min(100, Math.round((elapsed / required) * 100));
+                dwellInfo = `
+                <div style="margin:6px 0">
+                    <div style="font-size:11px;color:#868e96;margin-bottom:3px">Permanência: ${elapsed}s / ${required}s</div>
+                    <div style="background:#dee2e6;border-radius:4px;height:6px;overflow:hidden">
+                        <div style="background:${pct >= 100 ? '#40c057' : '#4263eb'};height:100%;width:${pct}%;transition:width 1s"></div>
+                    </div>
+                </div>`;
+            }
+
+            const visited = al.patrol_visited || 0;
+            const total = al.patrol_total || 0;
+            const cycle = al.patrol_cycle || 1;
+            const globalCheckins = al.patrol_checkins_realizados || 0;
+            const targetName = al.patrol_target_name || '—';
+
+            const popupHtml = `<div style="min-width:200px;font-family:system-ui,sans-serif">
+                <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
+                    <span style="font-size:18px">🛡️</span>
+                    <strong style="font-size:14px">${al.nome || 'Agente'}</strong>
+                </div>
+                <div style="background:#e7f5ff;border-radius:6px;padding:8px;margin-bottom:6px">
+                    <div style="font-size:11px;color:#495057;margin-bottom:2px">Indo para:</div>
+                    <div style="font-size:13px;font-weight:600;color:#1971c2">${targetName}</div>
+                    ${dwellInfo}
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:12px">
+                    <div style="background:#f1f3f5;border-radius:4px;padding:4px 6px;text-align:center">
+                        <div style="color:#868e96;font-size:10px">Progresso</div>
+                        <div style="font-weight:700">${visited}/${total}</div>
+                    </div>
+                    <div style="background:#f1f3f5;border-radius:4px;padding:4px 6px;text-align:center">
+                        <div style="color:#868e96;font-size:10px">Ciclo</div>
+                        <div style="font-weight:700">${cycle}°</div>
+                    </div>
+                    <div style="background:#f1f3f5;border-radius:4px;padding:4px 6px;text-align:center;grid-column:span 2">
+                        <div style="color:#868e96;font-size:10px">Check-ins totais</div>
+                        <div style="font-weight:700">${globalCheckins}</div>
+                    </div>
+                </div>
                 ${(isMaster || isCoordenador()) ? `
-                <div style="margin-top: 10px;">
-                    <button onclick="window.dispatchEvent(new CustomEvent('clear-admin-patrol', {detail: {id: '${al.admin_id}'}}))" style="background: #fa5252; color: white; padding: 4px 6px; border: none; border-radius: 4px; font-size: 12px; cursor: pointer; width: 100%;">
+                <div style="margin-top:8px;border-top:1px solid #e9ecef;padding-top:8px">
+                    <button onclick="window.dispatchEvent(new CustomEvent('clear-admin-patrol', {detail: {id: '${al.admin_id}', nome: '${(al.nome || 'Agente').replace(/'/g, '\\&#39;')}'}}))" style="background:none;color:#868e96;padding:4px 6px;border:1px solid #dee2e6;border-radius:4px;font-size:11px;cursor:pointer;width:100%;transition:all .2s" onmouseover="this.style.background='#fff5f5';this.style.color='#fa5252';this.style.borderColor='#fa5252'" onmouseout="this.style.background='none';this.style.color='#868e96';this.style.borderColor='#dee2e6'">
                         Encerrar Patrulha
                     </button>
                 </div>
@@ -766,11 +936,7 @@ export default function MapaPage() {
         }
     }, [adminLocations, isMaster, isCoordenador, markers]);
 
-    // Pass assistidas to patrol service for auto check-in
-    useEffect(() => {
-        if (sosWatchId !== null) return; // if SOS tracking, do not overwrite markers checkins
-        setAssistidasForCheckin(markers.map(m => ({ id: m.id, lat: m.lat, lng: m.lng, cidade_id: m.cidade_id as string })));
-    }, [markers, sosWatchId]);
+
 
     // Rastreamento Contínuo e Término Automático do SOS
     const lastSavedSosPos = useRef<{ lat: number, lng: number } | null>(null);
@@ -863,15 +1029,38 @@ export default function MapaPage() {
     // Lidar com o evento do master forçar encerramento de patrulha
     useEffect(() => {
         const handleClearAdminPatrol = async (e: Event) => {
-            const customEvent = e as CustomEvent<{ id: string }>;
-            const { id } = customEvent.detail;
-            if (id && confirm('Certeza que deseja forçar o encerramento da patrulha deste agente?')) {
-                const { error } = await supabase.from('admin_locations').update({ is_patrolling: false }).eq('admin_id', id);
-                if (error) {
-                    alert('Erro ao tentar encerrar a patrulha: ' + error.message);
-                } else {
-                    alert('Patrulha do agente encerrada com sucesso!');
+            const customEvent = e as CustomEvent<{ id: string; nome?: string }>;
+            const { id, nome } = customEvent.detail;
+            if (!id) return;
+
+            // Encerrar imediatamente sem diálogo de confirmação
+            try {
+                await supabase.from('admin_locations').update({
+                    is_patrolling: false,
+                    patrol_visited: 0,
+                    patrol_total: 0,
+                    patrol_target_name: null,
+                    patrol_dwell_start: null,
+                    patrol_assistida_atual_id: null,
+                }).eq('admin_id', id);
+
+                // Fechar rota ativa do operador
+                const { data: routeData } = await supabase
+                    .from('rotas_ronda')
+                    .select('id')
+                    .eq('admin_id', id)
+                    .eq('status', 'ativa')
+                    .order('created_at', { ascending: false })
+                    .limit(1);
+
+                if (routeData && routeData.length > 0) {
+                    await supabase.from('rotas_ronda').update({
+                        status: 'finalizada',
+                        finalizada_em: new Date().toISOString()
+                    }).eq('id', routeData[0].id);
                 }
+            } catch (err) {
+                console.error('Erro ao encerrar patrulha:', err);
             }
         };
 
@@ -880,13 +1069,30 @@ export default function MapaPage() {
             alert('Atenção: A sua patrulha foi encerrada remotamente por um Coordenador.');
         };
 
+        // Listener para atualizar rota no mapa quando patrol avança para próximo alvo
+        const handlePatrolNavigateTo = (e: Event) => {
+            const detail = (e as CustomEvent).detail;
+            if (!detail?.target || !userPosition) return;
+            const target = detail.target as { lat: number; lng: number };
+            drawRouteLine(userPosition, [target.lat, target.lng]);
+        };
+
+        // Listener para limpar rota quando checkin é concluído (será redesenhada no próximo navigate-to)
+        const handleCheckinSilent = () => {
+            clearRoute();
+        };
+
         window.addEventListener('clear-admin-patrol', handleClearAdminPatrol);
         window.addEventListener('patrol-stopped-externally', handleStoppedExternally);
+        window.addEventListener('patrol-navigate-to', handlePatrolNavigateTo);
+        window.addEventListener('patrol-checkin-silent', handleCheckinSilent);
         return () => {
             window.removeEventListener('clear-admin-patrol', handleClearAdminPatrol);
             window.removeEventListener('patrol-stopped-externally', handleStoppedExternally);
+            window.removeEventListener('patrol-navigate-to', handlePatrolNavigateTo);
+            window.removeEventListener('patrol-checkin-silent', handleCheckinSilent);
         };
-    }, []);
+    }, [userPosition]);
 
     // Draw simple route line (visual indicator)
     const drawRouteLine = (from: [number, number], to: [number, number]) => {
@@ -937,19 +1143,29 @@ export default function MapaPage() {
         const customTargetsRaw = localStorage.getItem('patrol_targets');
         if (customTargetsRaw && markers.length > 0 && profile?.id) {
             try {
-                const targetIds = JSON.parse(customTargetsRaw) as string[];
+                const parsed = JSON.parse(customTargetsRaw);
                 localStorage.removeItem('patrol_targets');
+                // Support both old format (string[]) and new format ({modo, ids})
+                const modo = parsed?.modo || 'assistidas';
+                const targetIds: string[] = Array.isArray(parsed) ? parsed : (parsed?.ids || []);
                 if (targetIds.length > 0) {
-                    const selectedMarkers = markers.filter(m => targetIds.includes(m.id));
-                    if (selectedMarkers.length > 0) {
-                        startPatrolWithMarkers(selectedMarkers);
+                    if (modo === 'postos_fixos') {
+                        const selectedPostos = postosFixos.filter(p => targetIds.includes(p.id));
+                        if (selectedPostos.length > 0) {
+                            startPatrolWithPostos(selectedPostos);
+                        }
+                    } else {
+                        const selectedMarkers = markers.filter(m => targetIds.includes(m.id));
+                        if (selectedMarkers.length > 0) {
+                            startPatrolWithMarkers(selectedMarkers);
+                        }
                     }
                 }
             } catch (e) {
                 console.error("Erro ao ler patrol_targets do localStorage", e);
             }
         }
-    }, [markers, profile?.id]);
+    }, [markers, postosFixos, profile?.id]);
 
     const toggleFullscreen = () => {
         const nextState = !isFullscreen;
@@ -992,6 +1208,76 @@ export default function MapaPage() {
                 '_blank'
             );
         }
+    };
+
+    const startPatrolWithPostos = (targetPostos: PostoFixo[]) => {
+        if (!profile?.id) return;
+        if (targetPostos.length === 0) {
+            alert("Não há postos fixos selecionados para gerar rota.");
+            return;
+        }
+        if (!navigator.geolocation) {
+            alert("Geolocalização não suportada no seu navegador.");
+            return;
+        }
+
+        navigator.geolocation.getCurrentPosition((pos) => {
+            const originLat = pos.coords.latitude;
+            const originLng = pos.coords.longitude;
+            let unvisited = [...targetPostos];
+            let currentPos = { lat: originLat, lng: originLng };
+            const route: PostoFixo[] = [];
+            const MAX_STOPS = 10;
+            const iterMax = Math.min(unvisited.length, MAX_STOPS);
+
+            while (unvisited.length > 0 && route.length < iterMax) {
+                let closestIdx = 0;
+                let minDist = Infinity;
+                for (let i = 0; i < unvisited.length; i++) {
+                    const dist = Math.pow(unvisited[i].latitude - currentPos.lat, 2) + Math.pow(unvisited[i].longitude - currentPos.lng, 2);
+                    if (dist < minDist) { minDist = dist; closestIdx = i; }
+                }
+                const nextStop = unvisited.splice(closestIdx, 1)[0];
+                route.push(nextStop);
+                currentPos = { lat: nextStop.latitude, lng: nextStop.longitude };
+            }
+
+            const originStr = `${originLat},${originLng}`;
+            const dest = route.pop();
+            const destStr = dest ? `${dest.latitude},${dest.longitude}` : originStr;
+            let googleUrl = `https://www.google.com/maps/dir/?api=1&origin=${originStr}&destination=${destStr}`;
+            if (route.length > 0) {
+                googleUrl += `&waypoints=${route.map(p => `${p.latitude},${p.longitude}`).join('|')}`;
+            }
+            window.open(googleUrl, '_blank');
+
+            const totalTargets = dest ? route.length + 1 : 0;
+            if (totalTargets > 0) {
+                const finalRoute = dest ? [...route, dest] : route;
+                const dwellTimeMs = 120_000;
+                startPatrolTracking(profile.id, profile.cidade_id || undefined, profile.nome || 'Agente', totalTargets, {
+                    dwellTimeMs,
+                }).then(async () => {
+                    setPatrolActive(true);
+                    setPatrolModo('postos_fixos');
+                    try {
+                        await supabase.from('rotas_ronda').insert({
+                            admin_id: profile.id,
+                            cidade_id: profile.cidade_id,
+                            assistidas_ids: finalRoute.map(p => p.id),
+                            waypoints: finalRoute.map(p => ({ lat: p.latitude, lng: p.longitude, posto_id: p.id })),
+                            modo: 'postos_fixos',
+                            status: 'ativa',
+                            iniciada_em: new Date().toISOString()
+                        });
+                    } catch (e) {
+                        console.error("Falha ao criar log de rotas_ronda:", e);
+                    }
+                });
+            }
+        }, () => {
+            alert("Erro ao obter sua localização para gerar a rota.");
+        }, { enableHighAccuracy: true });
     };
 
     const startPatrolWithMarkers = (targetMarkers: MapMarker[]) => {
@@ -1062,6 +1348,7 @@ export default function MapaPage() {
                     scheduledVisitId
                 }).then(async () => {
                     setPatrolActive(true);
+                    setPatrolModo('assistidas');
                     // Add Rota ao BD
                     try {
                         await supabase.from('rotas_ronda').insert({
@@ -1069,6 +1356,7 @@ export default function MapaPage() {
                             cidade_id: profile.cidade_id,
                             assistidas_ids: finalRoute.map(m => m.id),
                             waypoints: finalRoute.map(m => ({ lat: m.lat, lng: m.lng, assistida_id: m.id })),
+                            modo: 'assistidas',
                             status: 'ativa',
                             iniciada_em: new Date().toISOString()
                         });
@@ -1127,80 +1415,91 @@ export default function MapaPage() {
                 localStorage.removeItem('active_visit_id');
             }
         } else {
-            // Inteligência de Patrulha (Mesma lógica da PlanejamentoPage)
-            if (!profile?.cidade_id) return;
+            // Mostrar modal de escolha de modo
+            setShowPatrolModeModal(true);
+        }
+    };
 
-            try {
-                // 1. Fetch Config
-                const { data: config } = await supabase
-                    .from('configuracao_rondas')
-                    .select('*')
-                    .eq('cidade_id', profile.cidade_id)
-                    .maybeSingle();
+    const startPatrolForMode = async (modo: 'assistidas' | 'postos_fixos') => {
+        setShowPatrolModeModal(false);
+        if (!profile?.id || !profile?.cidade_id) return;
 
-                if (config) {
-                    const now = new Date();
-                    const currentTime = format(now, "HH:mm:ss");
+        if (modo === 'postos_fixos') {
+            // Patrulha de postos fixos: usa todos os postos ativos da cidade
+            if (postosFixos.length === 0) {
+                alert('Nenhum posto fixo cadastrado nesta cidade.');
+                return;
+            }
+            startPatrolWithPostos(postosFixos);
+            return;
+        }
 
-                    const isLunchBreak = currentTime >= config.almoço_inicio && currentTime <= config.almoço_fim;
-                    const isWithinHours = currentTime >= config.horario_inicio && currentTime <= config.horario_fim && !isLunchBreak;
+        // Modo assistidas — Inteligência de Patrulha
+        try {
+            const { data: config } = await supabase
+                .from('configuracao_rondas')
+                .select('*')
+                .eq('cidade_id', profile.cidade_id)
+                .maybeSingle();
 
-                    if (isLunchBreak) {
-                        alert("Não é possível iniciar patrulha agora: Intervalo para Almoço (" + config.almoço_inicio.substring(0, 5) + " às " + config.almoço_fim.substring(0, 5) + ")");
-                        return;
-                    }
+            if (config) {
+                const now = new Date();
+                const currentTime = format(now, "HH:mm:ss");
 
-                    if (!isWithinHours) {
-                        alert("Fora do horário de patrulhamento configurado (" + config.horario_inicio.substring(0, 5) + " às " + config.horario_fim.substring(0, 5) + ")");
-                        return;
-                    }
+                const isLunchBreak = currentTime >= config.almoço_inicio && currentTime <= config.almoço_fim;
+                const isWithinHours = currentTime >= config.horario_inicio && currentTime <= config.horario_fim && !isLunchBreak;
 
-                    // 2. Fetch Cycle Checkins
-                    const cycleHours = config.intervalo_ciclo_horas || 24;
-                    const cycleStart = new Date(Date.now() - cycleHours * 60 * 60 * 1000).toISOString();
-                    const { data: cknData } = await supabase
-                        .from('checkins_ronda')
-                        .select('assistida_id')
-                        .eq('cidade_id', profile.cidade_id)
-                        .gte('data_hora', cycleStart);
-
-                    const visitedIds = Array.from(new Set((cknData || []).map(c => c.assistida_id)));
-
-                    // 3. Filter Markers
-                    const unvisitedMarkers = markers.filter(m =>
-                        (m.status === 'valida' || m.status === 'indeterminada' || m.isSos) &&
-                        !visitedIds.includes(m.id)
-                    );
-
-                    let pool = unvisitedMarkers;
-                    if (pool.length === 0) {
-                        if (confirm("Todas as assistidas já foram visitadas no ciclo atual. Deseja reiniciar o ciclo?")) {
-                            pool = markers.filter(m => m.status === 'valida' || m.status === 'indeterminada' || m.isSos);
-                        } else {
-                            return;
-                        }
-                    }
-
-                    // 4. Limit and Start
-                    const limit = config.assistidas_por_rota || 5;
-                    const nextBatch = pool.slice(0, limit);
-
-                    if (nextBatch.length === 0) {
-                        alert("Nenhuma assistida disponível para patrulha nesta cidade.");
-                        return;
-                    }
-
-                    startPatrolWithMarkers(nextBatch);
-                } else {
-                    // Sem config, usa lógica padrão (todas ou proximidade)
-                    const validMarkers = markers.filter(m => m.status === 'valida' || m.status === 'sos');
-                    startPatrolWithMarkers(validMarkers);
+                if (isLunchBreak) {
+                    alert("Não é possível iniciar patrulha agora: Intervalo para Almoço (" + config.almoço_inicio.substring(0, 5) + " às " + config.almoço_fim.substring(0, 5) + ")");
+                    return;
                 }
-            } catch (err) {
-                console.error("Erro na inteligência de rota:", err);
-                const validMarkers = markers.filter(m => m.status === 'valida' || m.status === 'sos');
+
+                if (!isWithinHours) {
+                    alert("Fora do horário de patrulhamento configurado (" + config.horario_inicio.substring(0, 5) + " às " + config.horario_fim.substring(0, 5) + ")");
+                    return;
+                }
+
+                const cycleHours = config.intervalo_ciclo_horas || 24;
+                const cycleStart = new Date(Date.now() - cycleHours * 60 * 60 * 1000).toISOString();
+                const { data: cknData } = await supabase
+                    .from('checkins_ronda')
+                    .select('assistida_id')
+                    .eq('cidade_id', profile.cidade_id)
+                    .gte('data_hora', cycleStart);
+
+                const visitedIds = Array.from(new Set((cknData || []).map(c => c.assistida_id)));
+
+                const unvisitedMarkers = markers.filter(m =>
+                    (m.status === 'valida' || m.status === 'indeterminada' || m.isSos) &&
+                    !visitedIds.includes(m.id)
+                );
+
+                let pool = unvisitedMarkers;
+                if (pool.length === 0) {
+                    if (confirm("Todas as assistidas já foram visitadas no ciclo atual. Deseja reiniciar o ciclo?")) {
+                        pool = markers.filter(m => m.status === 'valida' || m.status === 'indeterminada' || m.isSos);
+                    } else {
+                        return;
+                    }
+                }
+
+                const limit = config.assistidas_por_rota || 5;
+                const nextBatch = pool.slice(0, limit);
+
+                if (nextBatch.length === 0) {
+                    alert("Nenhuma assistida disponível para patrulha nesta cidade.");
+                    return;
+                }
+
+                startPatrolWithMarkers(nextBatch);
+            } else {
+                const validMarkers = markers.filter(m => m.status === 'valida' || m.isSos);
                 startPatrolWithMarkers(validMarkers);
             }
+        } catch (err) {
+            console.error("Erro na inteligência de rota:", err);
+            const validMarkers = markers.filter(m => m.status === 'valida' || m.isSos);
+            startPatrolWithMarkers(validMarkers);
         }
     };
 
@@ -1225,7 +1524,9 @@ export default function MapaPage() {
                             title={patrolActive ? 'Encerrar Patrulha' : 'Gerar Rota & Iniciar Patrulha'}
                         >
                             {patrolActive ? <Radio size={16} className="spin" /> : <Route size={16} />}
-                            {patrolActive ? 'Patrulhando (Clique p/ Encerrar)' : 'Gerar Rota & Iniciar Patrulha'}
+                            {patrolActive
+                                ? `Patrulhando ${patrolModo === 'postos_fixos' ? 'Postos' : 'Assistidas'} (Encerrar)`
+                                : 'Iniciar Patrulha'}
                         </button>
                         <div className="flex items-center gap-2">
                             <span className="badge badge-success">
@@ -1353,16 +1654,23 @@ export default function MapaPage() {
                 {/* Side/Bottom Panel */}
                 {showPanel && (
                     <div className="map-panel">
-                        <div className="flex items-center justify-between mb-4">
-                            <h3 style={{ fontWeight: 700, fontSize: 'var(--font-size-base)' }}>
+                        <div
+                            className="flex items-center justify-between"
+                            style={{ cursor: 'pointer', userSelect: 'none' }}
+                            onClick={() => setLegendExpanded(!legendExpanded)}
+                        >
+                            <h3 style={{ fontWeight: 700, fontSize: 'var(--font-size-base)', margin: 0 }}>
                                 Legendas
                             </h3>
-                            <button className="btn btn-ghost btn-icon" onClick={() => setShowPanel(false)}>
-                                <X size={16} />
-                            </button>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                                {legendExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                                <button className="btn btn-ghost btn-icon" onClick={(e) => { e.stopPropagation(); setShowPanel(false); }}>
+                                    <X size={16} />
+                                </button>
+                            </div>
                         </div>
 
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                        {legendExpanded && <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '1rem' }}>
                             <div className="flex items-center gap-2">
                                 <div style={{
                                     width: 16, height: 16, borderRadius: '50%',
@@ -1412,9 +1720,19 @@ export default function MapaPage() {
                                 }} />
                                 <span className="text-sm">Localização Temporária</span>
                             </div>
+                            <div className="flex items-center gap-2">
+                                <div style={{
+                                    width: 16, height: 16, borderRadius: '4px',
+                                    background: 'linear-gradient(135deg,#20c997,#12b886)', border: '2px solid white',
+                                    boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                    fontSize: '8px',
+                                }} />
+                                <span className="text-sm">Posto Fixo</span>
+                            </div>
 
 
-                        </div>
+                        </div>}
 
                         {/* Selected marker with route options */}
                         {selectedMarker && (
@@ -1459,7 +1777,7 @@ export default function MapaPage() {
                                 </span>
 
                                 {/* Botões Ação SOS */}
-                                {selectedMarker.status === 'sos' && selectedMarker.sosId && (
+                                {selectedMarker.isSos && selectedMarker.sosId && (
                                     <div style={{ marginTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                                         {/* Iniciar Atendimento */}
                                         {(selectedMarker.sosStatus === 'ativo' || selectedMarker.sosStatus === 'confirmado') && sosTrackingId !== selectedMarker.sosId && (
@@ -1738,7 +2056,59 @@ export default function MapaPage() {
                     </div>
                 </div>
             )}
+
+            {/* Modal de Escolha de Modo de Patrulha */}
+            {showPatrolModeModal && (
+                <div style={{
+                    position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+                    background: 'rgba(0,0,0,0.5)', zIndex: 10000,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                }}>
+                    <div style={{
+                        background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)',
+                        padding: '1.5rem', maxWidth: '380px', width: '90%',
+                        boxShadow: 'var(--shadow-xl)',
+                    }}>
+                        <h3 style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: '1rem', textAlign: 'center' }}>
+                            Escolha o modo da patrulha
+                        </h3>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                            <button
+                                className="btn btn-primary"
+                                style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '1rem', justifyContent: 'flex-start' }}
+                                onClick={() => startPatrolForMode('assistidas')}
+                            >
+                                <Users size={22} />
+                                <div style={{ textAlign: 'left' }}>
+                                    <div style={{ fontWeight: 700 }}>Patrulha de Assistidas</div>
+                                    <div style={{ fontSize: '0.75rem', opacity: 0.8, marginTop: 2 }}>Rota com check-ins automáticos</div>
+                                </div>
+                            </button>
+                            <button
+                                className="btn"
+                                style={{
+                                    display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '1rem', justifyContent: 'flex-start',
+                                    background: 'linear-gradient(135deg, #20c997, #12b886)', color: 'white', border: 'none',
+                                }}
+                                onClick={() => startPatrolForMode('postos_fixos')}
+                            >
+                                <Building2 size={22} />
+                                <div style={{ textAlign: 'left' }}>
+                                    <div style={{ fontWeight: 700 }}>Patrulha de Postos Fixos</div>
+                                    <div style={{ fontSize: '0.75rem', opacity: 0.8, marginTop: 2 }}>Navegação para postos cadastrados</div>
+                                </div>
+                            </button>
+                        </div>
+                        <button
+                            className="btn btn-secondary w-full"
+                            style={{ marginTop: '1rem' }}
+                            onClick={() => setShowPatrolModeModal(false)}
+                        >
+                            Cancelar
+                        </button>
+                    </div>
+                </div>
+            )}
         </>
     );
 }
-

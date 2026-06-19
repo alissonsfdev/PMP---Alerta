@@ -1,0 +1,488 @@
+warning: in the working copy of 'src/services/patrolService.ts', LF will be replaced by CRLF the next time Git touches it
+[1mdiff --git a/src/pages/MapaPage.tsx b/src/pages/MapaPage.tsx[m
+[1mindex a9b74c3..81415b4 100644[m
+[1m--- a/src/pages/MapaPage.tsx[m
+[1m+++ b/src/pages/MapaPage.tsx[m
+[36m@@ -1,1744 +1,16796 @@[m
+[31m-﻿import { useEffect, useRef, useState } from 'react';[m
+[32m+[m[32mimport { useEffect, useRef, useState, useCallback, useMemo } from 'react';[m
+[32m+[m
+[32m+[m
+[32m+[m
+ import { useSearchParams, useNavigate } from 'react-router-dom';[m
+[32m+[m
+[32m+[m
+[32m+[m
+ import L from 'leaflet';[m
+[32m+[m
+[32m+[m
+[32m+[m
+ import 'leaflet/dist/leaflet.css';[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m[32mimport NavigationMap from '../components/NavigationMap';[m
+[32m+[m
+[32m+[m[32mimport { FleetMap } from '../components/FleetMap';[m
+[32m+[m[32mimport type { FleetMapHandle, FleetAssistida, FleetSos, FleetRoute } from '../components/FleetMap/types';[m
+[32m+[m[32mimport { createCustomIcon, createAdminIcon, createAdminIconOffset, hasFiniteCoordinates, isZeroCoordinate, mapBottomOffset } from './mapa/mapUiUtils';[m
+[32m+[m[32mimport type { AdminProgressInfo } from './mapa/mapUiUtils';[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m[32mimport { useGpsNavigation } from '../hooks/useGpsNavigation';[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m[32mimport type { PatrolTarget } from '../hooks/useGpsNavigation';[m
+[32m+[m
+[32m+[m
+[32m+[m
+ import {[m
+[31m-    Layers,[m
+[32m+[m
+[32m+[m
+[32m+[m
+     Navigation,[m
+[32m+[m
+[32m+[m
+[32m+[m
+     Maximize2,[m
+[32m+[m
+[32m+[m
+[32m+[m
+     Minimize2,[m
+[32m+[m
+[32m+[m
+[32m+[m
+     MapPin,[m
+[32m+[m
+[32m+[m
+[32m+[m
+     X,[m
+[32m+[m
+[32m+[m
+[32m+[m
+     ExternalLink,[m
+[32m+[m
+[32m+[m
+[32m+[m
+     Route,[m
+[31m-    Volume2,[m
+[31m-    VolumeX,[m
+[32m+[m
+[32m+[m
+[32m+[m
+     Radio,[m
+[32m+[m
+[32m+[m
+[32m+[m
+     AlertTriangle,[m
+[32m+[m
+[32m+[m
+[32m+[m
+     CheckCircle,[m
+[32m+[m
+[32m+[m
+[32m+[m
+     Play,[m
+[32m+[m
+[32m+[m
+[32m+[m
+     FileText,[m
+[32m+[m
+[32m+[m
+[32m+[m
+     Globe,[m
+[32m+[m
+[32m+[m
+[32m+[m
+     Map as MapIcon,[m
+[31m-    Layout[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m[32m    Layout,[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m[32m    Users,[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m[32m    ChevronDown,[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m[32m    ChevronUp,[m
+[32m+[m[32m    LocateFixed,[m
+[32m+[m[32m    Pause,[m
+[32m+[m[32m    Minus,[m
+[32m+[m[32m    StopCircle,[m
+ } from 'lucide-react';[m
+[31m-import { format } from 'date-fns';[m
+[32m+[m
+ import useAuthStore from '../store/authStore';[m
+[32m+[m
+[32m+[m
+[32m+[m[32mimport { format } from 'date-fns';[m
+[32m+[m
+[32m+[m[41m [m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m
+ import { supabase } from '../lib/supabase';[m
+[31m-import { startPatrolTracking, stopPatrolTracking, isPatrolling, setAssistidasForCheckin, getPatrolProgress, haversineMeters } from '../services/patrolService';[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m[32mimport { startPatrolTracking, stopPatrolTracking, isPatrolling, getPatrolProgress, getProximityInfo, haversineMeters, sortByDistanceFromOperator, resumePatrolIfActive, hasSavedPatrolState, hasSavedPatrolStateAsync, savePendingReports, loadPendingReports, loadPendingReportsAsync, getScheduledVisitId, verifyCurrentTargetRadiusManually, getCurrentTarget, canPausePatrol, pausePatrol, resumePatrol, updateAssistidaLocation, loadPatrolConfig } from '../services/patrolService';[m
+[32m+[m[32mimport { getPatrolNavigationPreference, openNativeNavigation, setPatrolNavigationPreference, type PatrolNavigationProvider, type PatrolNavigationRouteMode } from '../plugins/patrolNativeBridge';[m
+[32m+[m
+[32m+[m
+[32m+[m
+ import { getSosRedisLocation } from '../lib/redis';[m
+[31m-// @ts-ignore[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m[32mimport { triggerPushDispatch } from '../services/pushNotificationService';[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m[32mimport { useCityBlock } from '../hooks/useCityBlock';[m
+[32m+[m
+[32m+[m
+[32m+[m
+ import 'leaflet-rotate-map';[m
+[32m+[m
+[32m+[m
+[32m+[m
+ import { Compass } from 'lucide-react';[m
+ [m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m
+ // Fix default leaflet marker icon[m
+[32m+[m
+[32m+[m
+[32m+[m
+ import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';[m
+[32m+[m
+[32m+[m
+[32m+[m
+ import markerIcon from 'leaflet/dist/images/marker-icon.png';[m
+[32m+[m
+[32m+[m
+[32m+[m
+ import markerShadow from 'leaflet/dist/images/marker-shadow.png';[m
+ [m
+[31m-delete (L.Icon.Default.prototype as any)._getIconUrl;[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m[32mdelete (L.Icon.Default.prototype as unknown as { _getIconUrl?: unknown })._getIconUrl;[m
+[32m+[m
+[32m+[m
+[32m+[m
+ L.Icon.Default.mergeOptions({[m
+[32m+[m
+[32m+[m
+[32m+[m
+     iconUrl: markerIcon,[m
+[32m+[m
+[32m+[m
+[32m+[m
+     iconRetinaUrl: markerIcon2x,[m
+[32m+[m
+[32m+[m
+[32m+[m
+     shadowUrl: markerShadow,[m
+[31m-});[m
+ [m
+[31m-// Custom icons for assistidas[m
+[31m-function createAssistidaIcon(color: string, fotoUrl?: string, pulse = false, isFocused = false) {[m
+[31m-    const pulseClass = pulse ? 'sos' : '';[m
+[31m-    const scale = isFocused ? 'transform: scale(1.2); z-index: 1000;' : '';[m
+[31m-    const bgAttr = fotoUrl[m
+[31m-        ? `background-image: url('${fotoUrl}'); background-size: cover; background-position: center;`[m
+[31m-        : `background: #f8f9fa; display:flex; align-items:center; justify-content:center;`;[m
+[31m-[m
+[31m-    // Mulher / Avatar svg fallback[m
+[31m-    const svgIcon = !fotoUrl ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>` : '';[m
+[31m-[m
+[31m-    return L.divIcon({[m
+[31m-        className: 'custom-marker',[m
+[31m-        html: `<div style="[m
+[31m-      width: 36px; height: 36px;[m
+[31m-      ${bgAttr}[m
+[31m-      border: 3px solid ${color};[m
+[31m-      border-radius: 50%;[m
+[31m-      box-shadow: 0 0 0 2px white, 0 3px 8px rgba(0,0,0,0.3);[m
+[31m-      transition: transform 0.2s;[m
+[31m-      ${scale}[m
+[31m-      ${pulse ? 'animation: sosPulse 1s ease-in-out infinite;' : ''}[m
+[31m-    " class="${pulseClass}">${svgIcon}</div>`,[m
+[31m-        iconSize: [36, 36],[m
+[31m-        iconAnchor: [18, 18],[m
+[31m-        popupAnchor: [0, -18],[m
+[31m-    });[m
+[31m-}[m
+ [m
+[31m-// Ícone de escudo para agentes de segurança em patrulha[m
+[31m-const ICON_ADMIN = L.divIcon({[m
+[31m-    className: 'admin-patrol-icon',[m
+[31m-    html: `<div style="[m
+[31m-        width:36px;height:36px;border-radius:50%;[m
+[31m-        background:linear-gradient(135deg,#1971c2,#1864ab);[m
+[31m-        border:3px solid #fff;[m
+[31m-        box-shadow:0 2px 8px rgba(0,0,0,0.4);[m
+[31m-        display:flex;align-items:center;justify-content:center;[m
+[31m-        color:white;font-size:18px;[m
+[31m-        animation:adminPulse 2s ease-in-out infinite;[m
+[31m-    ">🛡️</div>`,[m
+[31m-    iconSize: [36, 36],[m
+[31m-    iconAnchor: [18, 18],[m
+[31m-    popupAnchor: [0, -20],[m
+[31m-});[m
+ [m
+[31m-// Variante com offset (usada quando o admin está precisamente colado à assistida para evitar sobreposição total)[m
+[31m-const ICON_ADMIN_OFFSET = L.divIcon({[m
+[31m-    className: 'admin-patrol-icon offset',[m
+[31m-    html: `<div style="[m
+[31m-        width:32px;height:32px;border-radius:50%;[m
+[31m-        background:linear-gradient(135deg,#1971c2,#1864ab);[m
+[31m-        border:2px solid #fff;[m
+[31m-        box-shadow:0 2px 8px rgba(0,0,0,0.4);[m
+[31m-        display:flex;align-items:center;justify-content:center;[m
+[31m-        color:white;font-size:16px;[m
+[31m-        animation:adminPulse 2s ease-in-out infinite;[m
+[31m-    ">🚓</div>`,[m
+[31m-    iconSize: [32, 32],[m
+[31m-    iconAnchor: [-10, 36], // Desloca a âncora para a direita e para cima[m
+[31m-    popupAnchor: [16, -36],[m
+ });[m
+ [m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m
+ interface MapMarker {[m
+[32m+[m
+[32m+[m
+[32m+[m
+     id: string;[m
+[32m+[m
+[32m+[m
+[32m+[m
+     cidade_id: string;[m
+[32m+[m
+[32m+[m
+[32m+[m
+     lat: number;[m
+[32m+[m
+[32m+[m
+[32m+[m
+     lng: number;[m
+[32m+[m
+[32m+[m
+[32m+[m
+     name: string;[m
+[32m+[m
+[32m+[m
+[32m+[m
+     status: 'valida' | 'vencida' | 'indeterminada';[m
+[32m+[m
+[32m+[m
+[32m+[m
+     isSos: boolean;[m
+[32m+[m
+[32m+[m
+[32m+[m
+     isTemp?: boolean;[m
+[32m+[m
+[32m+[m
+[32m+[m
+     fotoUrl?: string;[m
+[32m+[m
+[32m+[m
+[32m+[m
+     endereco?: string;[m
+[32m+[m
+[32m+[m
+[32m+[m
+     sosId?: string;[m
+[32m+[m
+[32m+[m
+[32m+[m
+     sosStatus?: string;[m
+[32m+[m
+[32m+[m
+[32m+[m
+     sosAdminId?: string;[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m[32m    sosAdminNome?: string;[m
+[32m+[m
+[32m+[m
+[32m+[m
+     sosChegouLocalEm?: string;[m
+[32m+[m
+[32m+[m
+[32m+[m
+     sosLatAtual?: number;[m
+[32m+[m
+[32m+[m
+[32m+[m
+     sosLngAtual?: number;[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m[32m    nivelRisco?: 'baixo' | 'medio' | 'alto' | 'critico';[m
+[32m+[m
+[32m+[m
+[32m+[m
+ }[m
+ [m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m
+ interface AdminLocation {[m
+     admin_id: string;[m
+     nome: string;[m
+     latitude: number;[m
+     longitude: number;[m
+     is_patrolling: boolean;[m
+[32m+[m[32m    is_paused?: boolean;[m
+[32m+[m[32m    direcao?: number;[m
+[32m+[m[32m    velocidade?: number;[m
+[32m+[m[32m    patrol_state?: Record<string, unknown> | null;[m
+[32m+[m[32m    patrol_visited?: number;[m
+[32m+[m[32m    patrol_total?: number;[m
+[32m+[m[32m    patrol_cycle?: number;[m
+[32m+[m[32m    patrol_dwell_start?: string | null;[m
+[32m+[m[32m    patrol_dwell_required_s?: number;[m
+[32m+[m[32m    patrol_target_name?: string | null;[m
+ }[m
+ [m
+[31m-export default function MapaPage() {[m
+[31m-    const [searchParams] = useSearchParams();[m
+[31m-    const mapRef = useRef<HTMLDivElement>(null);[m
+[31m-    const mapInstanceRef = useRef<L.Map | null>(null);[m
+[31m-    const markersLayerRef = useRef<L.LayerGroup | null>(null);[m
+[31m-    const routeLayerRef = useRef<L.LayerGroup | null>(null);[m
+[31m-    const { profile, selectedCityId, isCoordenador } = useAuthStore();[m
+[31m-    const navigate = useNavigate();[m
+[31m-    const isMaster = profile?.tipo === 'master';[m
+[31m-    const [isFullscreen, setIsFullscreen] = useState(false);[m
+[31m-    const [showPanel, setShowPanel] = useState(true);[m
+[31m-    const [selectedMarker, setSelectedMarker] = useState<MapMarker | null>(null);[m
+[31m-    const [userPosition, setUserPosition] = useState<[number, number] | null>(null);[m
+[31m-    const [routeActive, setRouteActive] = useState(false);[m
+ [m
+[31m-    // Admin locations on map[m
+[31m-    const [adminLocations, setAdminLocations] = useState<AdminLocation[]>([]);[m
+[31m-    const adminLayerRef = useRef<L.LayerGroup | null>(null);[m
+[31m-    const [patrolActive, setPatrolActive] = useState(isPatrolling());[m
+[31m-    const [mapMode, setMapMode] = useState<'street' | 'satellite'>('street');[m
+[31m-    const [isFollowingOperator, setIsFollowingOperator] = useState(true);[m
+[31m-    const tileLayerRef = useRef<L.TileLayer | null>(null);[m
+[31m-    const [currentHeading, setCurrentHeading] = useState(0);[m
+ [m
+[31m-    // Referências para gerenciar instâncias de markers e não destruí-los/re-criá-los:[m
+[31m-    const assistidaMarkersMapRef = useRef<Map<string, L.Marker>>(new Map());[m
+[31m-    const adminMarkersMapRef = useRef<Map<string, L.Marker>>(new Map());[m
+ [m
+[31m-    // For 1-minute delay calculation[m
+[31m-    const [currentTime, setCurrentTime] = useState(Date.now());[m
+[31m-    useEffect(() => {[m
+[31m-        const intv = setInterval(() => setCurrentTime(Date.now()), 1000);[m
+[31m-        return () => clearInterval(intv);[m
+[31m-    }, []);[m
+ [m
+[31m-    // Tracking de SOS[m
+[31m-    const [sosTrackingId, setSosTrackingId] = useState<string | null>(null);[m
+[31m-    const [sosWatchId, setSosWatchId] = useState<number | null>(null);[m
+[31m-    const targetSosCoords = useRef<{ lat: number, lng: number } | null>(null);[m
+ [m
+[31m-    // Sirene & Áudio[m
+[31m-    const [sireneMuted, setSireneMuted] = useState(false);[m
+[31m-    const sireneRef = useRef<HTMLAudioElement | null>(null);[m
+[31m-    const prevAtivosRef = useRef<number>(0);[m
+[31m-    const autoCenteredRef = useRef(false);[m
+ [m
+[31m-    // Inicializar áudio da sirene[m
+[31m-    useEffect(() => {[m
+[31m-        const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();[m
+[31m-        const sampleRate = audioCtx.sampleRate;[m
+[31m-        const duration = 3;[m
+[31m-        const buffer = audioCtx.createBuffer(1, sampleRate * duration, sampleRate);[m
+[31m-        const data = buffer.getChannelData(0);[m
+[32m+[m[32minterface VisitRealtimeRow {[m
+ [m
+[31m-        for (let i = 0; i < data.length; i++) {[m
+[31m-            const t = i / sampleRate;[m
+[31m-            const freq = 600 + 600 * Math.sin(2 * Math.PI * 1.5 * t);[m
+[31m-            data[i] = 0.3 * Math.sin(2 * Math.PI * freq * t);[m
+[31m-        }[m
+ [m
+[31m-        (sireneRef as any).audioCtx = audioCtx;[m
+[31m-        (sireneRef as any).buffer = buffer;[m
+ [m
+[31m-        return () => { audioCtx.close(); };[m
+[31m-    }, []);[m
+[32m+[m[32m    id?: string;[m
+ [m
+[31m-    const playSirene = () => {[m
+[31m-        try {[m
+[31m-            const audioCtx = (sireneRef as any).audioCtx as AudioContext;[m
+[31m-            const buffer = (sireneRef as any).buffer as AudioBuffer;[m
+[31m-            if (!audioCtx || !buffer) return;[m
+[31m-            if (audioCtx.state === 'suspended') audioCtx.resume();[m
+[31m-[m
+[31m-            const source = audioCtx.createBufferSource();[m
+[31m-            source.buffer = buffer;[m
+[31m-            source.connect(audioCtx.destination);[m
+[31m-            source.start();[m
+[31m-        } catch (err) {[m
+[31m-            console.error('Erro ao tocar sirene:', err);[m
+[31m-        }[m
+[31m-    };[m
+ [m
+[31m-    // Modal de relatorio SOS[m
+[31m-    const [showReportModal, setShowReportModal] = useState(false);[m
+[31m-    const [reportAlertaId, setReportAlertaId] = useState<string | null>(null);[m
+[31m-    const [reportText, setReportText] = useState('');[m
+[31m-    const [isSavingReport, setIsSavingReport] = useState(false);[m
+ [m
+[31m-    // Modal de relatorio de PB (Checkin Automático)[m
+[31m-    const [showPBReportModal, setShowPBReportModal] = useState(false);[m
+[31m-    const [pbCheckinId, setPbCheckinId] = useState<string | null>(null);[m
+[31m-    const [pbReportText, setPbReportText] = useState('');[m
+[31m-    const [isSavingPBReport, setIsSavingPBReport] = useState(false);[m
+[32m+[m[32m    assistida_id?: string;[m
+ [m
+[31m-    // Modal de escolha de Navegação SOS[m
+[31m-    const [showNavChoice, setShowNavChoice] = useState(false);[m
+[31m-    const [navChoiceCoords, setNavChoiceCoords] = useState<{ lat: number, lng: number } | null>(null);[m
+[31m-    const [navChoiceRoute, setNavChoiceRoute] = useState<string | null>(null);[m
+ [m
+[31m-    const handleUpdateStatus = async (id: string, newStatus: string, relatorio?: string) => {[m
+[31m-        try {[m
+[31m-            const updates: any = { status: newStatus, admin_responsavel_id: profile?.id };[m
+[31m-            if (newStatus === 'confirmado') updates.confirmado_em = new Date().toISOString();[m
+[31m-            if (newStatus === 'em_deslocamento') updates.em_deslocamento_em = new Date().toISOString();[m
+[31m-            if (newStatus === 'no_local') updates.chegou_local_em = new Date().toISOString()

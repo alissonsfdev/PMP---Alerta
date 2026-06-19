@@ -1,35 +1,52 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-    Route,
     Navigation,
-    Shield,
-    CheckSquare,
-    Square,
-    Radio,
-    Calendar,
     Plus,
-    User,
-    Clock,
     Info,
-    MapPin,
     AlertCircle,
-    CheckCircle
+    CheckCircle,
+    XCircle,
+    Trash2,
+    Edit2
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import useAuthStore from '../store/authStore';
-import { isPatrolling } from '../services/patrolService';
 import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
+import { sendVisitNotification, triggerPushDispatch } from '../services/pushNotificationService';
+
+interface AssistidaItem {
+    id: string;
+    nome_completo: string;
+    latitude_residencia: number | null;
+    longitude_residencia: number | null;
+    unvisited: boolean;
+}
+
+interface EquipeItem {
+    id: string;
+    nome: string;
+}
+
+interface VisitAssistida {
+    nome_completo: string;
+    latitude_residencia: number | null;
+    longitude_residencia: number | null;
+}
+
+interface VisitAdmin {
+    nome: string;
+}
 
 interface Visit {
     id: string;
     assistida_id: string;
     admin_id: string;
     data_programada: string;
-    status: 'pendente' | 'em_rota' | 'concluida' | 'cancelada';
-    assistida?: any;
-    admin?: any;
+    hora_programada?: string;
+    status: 'pendente' | 'em_rota' | 'aguardando_avaliacao' | 'concluida' | 'cancelada';
+    assistida?: VisitAssistida;
+    admin?: VisitAdmin;
     created_at: string;
 }
 
@@ -37,8 +54,8 @@ export default function VisitasPage() {
     const { profile, selectedCityId, isMaster, isCoordenador } = useAuthStore();
     const navigate = useNavigate();
 
-    const [assistidas, setAssistidas] = useState<any[]>([]);
-    const [equipe, setEquipe] = useState<any[]>([]);
+    const [assistidas, setAssistidas] = useState<AssistidaItem[]>([]);
+    const [equipe, setEquipe] = useState<EquipeItem[]>([]);
     const [visitas, setVisitas] = useState<Visit[]>([]);
     const [isLoading, setIsLoading] = useState(false);
     const [showScheduleModal, setShowScheduleModal] = useState(false);
@@ -47,21 +64,49 @@ export default function VisitasPage() {
     const [newVisit, setNewVisit] = useState({
         assistida_id: '',
         admin_id: '',
-        data_programada: format(new Date(), 'yyyy-MM-dd')
+        data_programada: format(new Date(), 'yyyy-MM-dd'),
+        hora_programada: '08:00'
     });
+    const [editingVisitId, setEditingVisitId] = useState<string | null>(null);
+
+    const getDateInputValue = (value: string) => value?.includes('T') ? value.split('T')[0] : value;
+    const normalizeTimeValue = (value?: string | null) => (value || '').slice(0, 5);
+    const buildDateTimeValue = (dateValue: string, timeValue: string) => `${dateValue}T${normalizeTimeValue(timeValue) || '08:00'}:00`;
+    const formatDateLabel = (value: string) => {
+        const parsed = new Date(value?.includes('T') ? value : `${value}T12:00:00`);
+        if (Number.isNaN(parsed.getTime())) return value || '-';
+        return format(parsed, 'dd/MM/yyyy');
+    };
+    const getVisitTime = (visit: Pick<Visit, 'data_programada' | 'hora_programada'>) => {
+        const byColumn = normalizeTimeValue(visit.hora_programada);
+        if (byColumn) return byColumn;
+        if (!visit.data_programada?.includes('T')) return '';
+        return normalizeTimeValue(visit.data_programada.split('T')[1] || '');
+    };
+    const isMissingHoraProgramadaColumn = (error: { message?: string } | null) => {
+        const msg = (error?.message || '').toLowerCase();
+        return msg.includes('hora_programada') && (
+            msg.includes('could not find the') ||
+            msg.includes('schema cache') ||
+            msg.includes('column')
+        );
+    };
+
+    const handleEditVisit = (v: Visit) => {
+        setNewVisit({
+            assistida_id: v.assistida_id,
+            admin_id: v.admin_id,
+            data_programada: getDateInputValue(v.data_programada),
+            hora_programada: getVisitTime(v) || '08:00'
+        });
+        setEditingVisitId(v.id);
+        setShowScheduleModal(true);
+    };
 
     const canManage = isMaster() || isCoordenador();
     const targetCityId = (isMaster() || isCoordenador()) ? (selectedCityId || profile?.cidade_id) : profile?.cidade_id;
 
-    useEffect(() => {
-        if (targetCityId) {
-            fetchAssistidas();
-            fetchEquipe();
-            fetchVisitas();
-        }
-    }, [targetCityId]);
-
-    const fetchAssistidas = async () => {
+    const fetchAssistidas = useCallback(async () => {
         const { data } = await supabase
             .from('assistidas')
             .select('id, nome_completo, latitude_residencia, longitude_residencia')
@@ -79,43 +124,83 @@ export default function VisitasPage() {
 
         const visitedIds = Array.from(new Set((cknData || []).map(c => c.assistida_id)));
 
-        setAssistidas((data || []).map(a => ({
+        const mapped = (data || []).map(a => ({
             ...a,
             unvisited: !visitedIds.includes(a.id)
-        })));
-    };
+        })) as AssistidaItem[];
 
-    const fetchEquipe = async () => {
+        setAssistidas(mapped);
+    }, [targetCityId]);
+
+    const fetchEquipe = useCallback(async () => {
         const { data } = await supabase
             .from('usuarios')
             .select('id, nome')
             .eq('cidade_id', targetCityId)
-            .in('tipo', ['admin', 'master', 'coordenador'])
+            .in('tipo', ['admin', 'coordenador'])
             .eq('ativo', true);
-        setEquipe(data || []);
-    };
+        setEquipe((data || []) as EquipeItem[]);
+    }, [targetCityId]);
 
-    const fetchVisitas = async () => {
+    const fetchVisitas = useCallback(async () => {
         setIsLoading(true);
         try {
             const { data, error } = await supabase
                 .from('visitas_agendadas')
                 .select('*, assistida:assistida_id(nome_completo, latitude_residencia, longitude_residencia), admin:admin_id(nome)')
                 .eq('cidade_id', targetCityId)
-                .order('data_programada', { ascending: true });
+                .not('status', 'in', '(concluida,cancelada)')
+                .order('data_programada', { ascending: false })
+                .order('hora_programada', { ascending: false });
 
             if (error) throw error;
-            setVisitas(data || []);
+            setVisitas((data || []) as Visit[]);
         } catch (err) {
             console.error(err);
         } finally {
             setIsLoading(false);
         }
-    };
+    }, [targetCityId]);
+
+    useEffect(() => {
+        if (targetCityId) {
+            fetchAssistidas();
+            fetchEquipe();
+            fetchVisitas();
+        }
+    }, [targetCityId, fetchAssistidas, fetchEquipe, fetchVisitas]);
+
+    useEffect(() => {
+        if (!targetCityId) return;
+
+        const channel = supabase
+            .channel(`visitas-page-${targetCityId}`)
+            .on('postgres_changes', {
+                event: '*',
+                schema: 'public',
+                table: 'visitas_agendadas',
+                filter: `cidade_id=eq.${targetCityId}`
+            }, () => {
+                fetchVisitas();
+            })
+            .on('postgres_changes', {
+                event: '*',
+                schema: 'public',
+                table: 'checkins_ronda',
+                filter: `cidade_id=eq.${targetCityId}`
+            }, () => {
+                fetchAssistidas();
+            })
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
+    }, [targetCityId, fetchVisitas, fetchAssistidas]);
 
     const handleSchedule = async () => {
-        if (!newVisit.assistida_id || !newVisit.data_programada) {
-            alert("Preencha assistida e data.");
+        if (!newVisit.assistida_id || !newVisit.admin_id || !newVisit.data_programada) {
+            alert("Preencha assistida, operador designado e data.");
             return;
         }
 
@@ -127,28 +212,128 @@ export default function VisitasPage() {
         }
 
         try {
-            const { error } = await supabase.from('visitas_agendadas').insert({
-                ...newVisit,
-                cidade_id: targetCityId,
-                status: 'pendente'
-            });
+            const scheduledDateTime = buildDateTimeValue(newVisit.data_programada, newVisit.hora_programada);
+            const basePayload = {
+                assistida_id: newVisit.assistida_id,
+                admin_id: newVisit.admin_id,
+                data_programada: scheduledDateTime
+            };
+            const readableDate = format(new Date(scheduledDateTime), 'dd/MM/yyyy');
 
-            if (error) throw error;
+            if (editingVisitId) {
+                let result = await supabase.from('visitas_agendadas').update({
+                    ...basePayload,
+                    hora_programada: newVisit.hora_programada
+                }).eq('id', editingVisitId);
+
+                if (result.error && isMissingHoraProgramadaColumn(result.error)) {
+                    result = await supabase.from('visitas_agendadas').update(basePayload).eq('id', editingVisitId);
+                }
+
+                if (result.error) throw result.error;
+                await sendVisitNotification(
+                    newVisit.assistida_id,
+                    'Visita Atualizada',
+                    `Sua visita foi atualizada para ${readableDate} às ${newVisit.hora_programada}.`
+                );
+                triggerPushDispatch();
+            } else {
+                let result = await supabase.from('visitas_agendadas').insert({
+                    ...basePayload,
+                    hora_programada: newVisit.hora_programada,
+                    cidade_id: targetCityId,
+                    status: 'pendente'
+                });
+
+                if (result.error && isMissingHoraProgramadaColumn(result.error)) {
+                    result = await supabase.from('visitas_agendadas').insert({
+                        ...basePayload,
+                        cidade_id: targetCityId,
+                        status: 'pendente'
+                    });
+                }
+
+                if (result.error) throw result.error;
+                // Notificação enviada automaticamente pelo trigger do banco de dados
+                triggerPushDispatch();
+            }
+
             setShowScheduleModal(false);
+            setEditingVisitId(null);
+            setNewVisit({ assistida_id: '', admin_id: '', data_programada: format(new Date(), 'yyyy-MM-dd'), hora_programada: '08:00' });
             fetchVisitas();
-        } catch (err: any) {
-            alert("Erro ao agendar: " + err.message);
+        } catch (err: unknown) {
+            const message = err instanceof Error ? err.message : String(err);
+            alert("Erro ao salvar: " + message);
         }
     };
 
     const handleStartVisit = async (visit: Visit) => {
+        const role = profile?.tipo || '';
+        const canOperate = role === 'admin' || role === 'operador' || role === 'coordenador';
+        const isDesignatedOperator = canOperate && visit.admin_id === profile?.id;
+        if (!isDesignatedOperator) {
+            alert("Apenas o operador designado pode iniciar esta visita.");
+            return;
+        }
+
+        if (visit.status !== 'pendente') {
+            alert("Esta visita não está mais disponível para início.");
+            return;
+        }
+
+        const { data, error } = await supabase
+            .from('visitas_agendadas')
+            .update({ status: 'em_rota', iniciada_em: new Date().toISOString() })
+            .eq('id', visit.id)
+            .eq('admin_id', profile!.id)
+            .eq('status', 'pendente')
+            .select('id')
+            .maybeSingle();
+
+        if (error || !data) {
+            alert("Não foi possível iniciar a visita. Verifique se você continua designado.");
+            fetchVisitas();
+            return;
+        }
+
         localStorage.setItem('patrol_targets', JSON.stringify([visit.assistida_id]));
         localStorage.setItem('active_visit_id', visit.id); // Mark this is a scheduled visit
 
-        await supabase.from('visitas_agendadas')
-            .update({ status: 'em_rota', iniciada_em: new Date().toISOString() })
-            .eq('id', visit.id);
+        navigate('/mapa');
+    };
 
+    const handleCancelVisit = async (visitId: string) => {
+        if (!confirm("Tem certeza que deseja cancelar esta visita?")) return;
+
+        const { error } = await supabase.from('visitas_agendadas')
+            .update({ status: 'cancelada' })
+            .eq('id', visitId);
+
+        if (error) {
+            alert("Erro ao cancelar visita: " + error.message);
+        } else {
+            fetchVisitas();
+        }
+    };
+
+    const handleDeleteVisit = async (visitId: string) => {
+        if (!confirm("Tem certeza que deseja apagar permanentemente esta visita? Esta ação não pode ser desfeita.")) return;
+
+        const { error } = await supabase.from('visitas_agendadas')
+            .delete()
+            .eq('id', visitId);
+
+        if (error) {
+            alert("Erro ao apagar visita: " + error.message);
+        } else {
+            fetchVisitas();
+        }
+    };
+
+    const handleOpenVisitReport = (visit: Visit) => {
+        localStorage.setItem('active_visit_id', visit.id);
+        localStorage.setItem('pending_visit_report_id', visit.id);
         navigate('/mapa');
     };
 
@@ -156,6 +341,7 @@ export default function VisitasPage() {
         switch (status) {
             case 'pendente': return 'badge-secondary';
             case 'em_rota': return 'badge-primary pulse';
+            case 'aguardando_avaliacao': return 'badge-warning';
             case 'concluida': return 'badge-success';
             case 'cancelada': return 'badge-neutral';
             default: return '';
@@ -166,6 +352,7 @@ export default function VisitasPage() {
         switch (status) {
             case 'pendente': return 'Agendada';
             case 'em_rota': return 'Em Rota';
+            case 'aguardando_avaliacao': return 'Aguardando Avaliação';
             case 'concluida': return 'Finalizada';
             case 'cancelada': return 'Cancelada';
             default: return status;
@@ -221,7 +408,8 @@ export default function VisitasPage() {
                                             <tr key={v.id} className="border-top hover:bg-[rgba(0,0,0,0.02)] transition-colors">
                                                 <td className="p-4">
                                                     <div className="font-bold">
-                                                        {format(new Date(v.data_programada + 'T12:00:00'), 'dd/MM/yyyy')}
+                                                        {formatDateLabel(v.data_programada)}
+                                                        {getVisitTime(v) && <div className="text-xs text-muted mt-1">{getVisitTime(v)}</div>}
                                                     </div>
                                                 </td>
                                                 <td className="p-4">
@@ -236,20 +424,62 @@ export default function VisitasPage() {
                                                     </span>
                                                 </td>
                                                 <td className="p-4 text-right">
-                                                    {v.status === 'pendente' && format(new Date(), 'yyyy-MM-dd') === v.data_programada && (
-                                                        <button
-                                                            className="btn btn-sm btn-success"
-                                                            style={{ gap: '0.25rem' }}
-                                                            onClick={() => handleStartVisit(v)}
-                                                        >
-                                                            <Navigation size={14} /> Iniciar Visita
-                                                        </button>
-                                                    )}
-                                                    {v.status === 'em_rota' && (
-                                                        <button className="btn btn-sm btn-primary" onClick={() => navigate('/mapa')}>
-                                                            Ver no Mapa
-                                                        </button>
-                                                    )}
+                                                    <div className="flex items-center justify-end gap-2">
+                                                        {v.status === 'pendente' && format(new Date(), 'yyyy-MM-dd') === getDateInputValue(v.data_programada) && (
+                                                            !((profile?.tipo === 'admin' || profile?.tipo === 'coordenador') && v.admin_id === profile?.id) ? (
+                                                                <span className="text-xs text-muted" title="Apenas o operador designado pode iniciar a visita">Atribuída a outro</span>
+                                                            ) : (
+                                                                <button
+                                                                    className="btn btn-sm btn-success"
+                                                                    style={{ gap: '0.25rem' }}
+                                                                    onClick={() => handleStartVisit(v)}
+                                                                >
+                                                                    <Navigation size={14} /> Iniciar Visita
+                                                                </button>
+                                                            )
+                                                        )}
+                                                        {v.status === 'em_rota' && (
+                                                            <button className="btn btn-sm btn-primary" onClick={() => navigate('/mapa')}>
+                                                                Ver no Mapa
+                                                            </button>
+                                                        )}
+                                                        {v.status === 'aguardando_avaliacao' && (profile?.tipo === 'admin' || profile?.tipo === 'coordenador') && v.admin_id === profile?.id && (
+                                                            <button
+                                                                className="btn btn-sm btn-primary"
+                                                                onClick={() => handleOpenVisitReport(v)}
+                                                                title="Preencher relatório da visita"
+                                                            >
+                                                                <Edit2 size={14} /> Relatório
+                                                            </button>
+                                                        )}
+                                                        {canManage && v.status === 'pendente' && (
+                                                            <button
+                                                                className="btn btn-sm btn-ghost text-primary-600 hover:bg-primary-50"
+                                                                onClick={() => handleEditVisit(v)}
+                                                                title="Editar Visita"
+                                                            >
+                                                                <Edit2 size={16} />
+                                                            </button>
+                                                        )}
+                                                        {canManage && v.status === 'pendente' && (
+                                                            <button
+                                                                className="btn btn-sm btn-ghost text-warning-600 hover:bg-warning-50"
+                                                                onClick={() => handleCancelVisit(v.id)}
+                                                                title="Cancelar Visita"
+                                                            >
+                                                                <XCircle size={16} />
+                                                            </button>
+                                                        )}
+                                                        {canManage && (
+                                                            <button
+                                                                className="btn btn-sm btn-ghost text-danger-600 hover:bg-danger-50"
+                                                                onClick={() => handleDeleteVisit(v.id)}
+                                                                title="Apagar Visita"
+                                                            >
+                                                                <Trash2 size={16} />
+                                                            </button>
+                                                        )}
+                                                    </div>
                                                 </td>
                                             </tr>
                                         ))
@@ -291,15 +521,15 @@ export default function VisitasPage() {
                         <div className="card p-6 flex flex-col justify-center text-center">
                             <h4 className="font-bold mb-2">Protocolo de Visita</h4>
                             <p className="text-sm text-muted mb-4">
-                                Visitas agendadas exigem permanência mínima de 10 minutos no local para abertura do relatório.
+                                Visitas agendadas exigem permanência mínima de 5 minutos no local para abertura do relatório.
                             </p>
                             <div className="flex justify-center gap-4">
                                 <div className="text-center">
-                                    <div className="text-2xl font-bold text-primary">10m</div>
+                                    <div className="text-2xl font-bold text-primary">5m</div>
                                     <div className="text-[10px] uppercase text-muted">Dwell Time</div>
                                 </div>
                                 <div className="border-left px-4 text-center">
-                                    <div className="text-2xl font-bold text-primary">50m</div>
+                                    <div className="text-2xl font-bold text-primary">40m</div>
                                     <div className="text-[10px] uppercase text-muted">Raio GPS</div>
                                 </div>
                             </div>
@@ -339,13 +569,13 @@ export default function VisitasPage() {
                             </div>
 
                             <div className="form-group">
-                                <label className="form-label">Agente Designado (Opcional)</label>
+                                <label className="form-label">Operador Designado *</label>
                                 <select
                                     className="form-input"
                                     value={newVisit.admin_id}
                                     onChange={e => setNewVisit({ ...newVisit, admin_id: e.target.value })}
                                 >
-                                    <option value="">Qualquer Disponível</option>
+                                    <option value="">Selecione o operador...</option>
                                     {equipe.map(e => (
                                         <option key={e.id} value={e.id}>{e.nome}</option>
                                     ))}
@@ -360,6 +590,16 @@ export default function VisitasPage() {
                                     min={format(new Date(), 'yyyy-MM-dd')}
                                     value={newVisit.data_programada}
                                     onChange={e => setNewVisit({ ...newVisit, data_programada: e.target.value })}
+                                />
+                            </div>
+
+                            <div className="form-group">
+                                <label className="form-label">Horário da Visita *</label>
+                                <input
+                                    type="time"
+                                    className="form-input"
+                                    value={newVisit.hora_programada}
+                                    onChange={e => setNewVisit({ ...newVisit, hora_programada: e.target.value })}
                                 />
                             </div>
                         </div>

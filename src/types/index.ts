@@ -1,13 +1,14 @@
 // ============================================================
-// PMP Alerta — Tipos do Sistema
+// Patrulha Alerta — Tipos do Sistema
 // ============================================================
 
-export type UserRole = 'master' | 'coordenador' | 'admin' | 'assistida';
+export type UserRole = 'master' | 'coordenador' | 'admin' | 'operador' | 'assistida' | 'posto_fixo';
 
 export interface Cidade {
   id: string;
   nome: string;
   estado: string;
+  bloqueada: boolean;
   created_at: string;
 }
 
@@ -169,6 +170,54 @@ export interface DashboardStatsMaster extends DashboardStats {
   taxaCumprimentoRonda: number;
   tempoMedioRespostaSOS: number;
   reincidenciaAgressor: number;
+}
+
+// Audit Log
+export type AuditAction =
+  | 'login'
+  | 'logout'
+  | 'sos_criado'
+  | 'sos_confirmado'
+  | 'sos_finalizado'
+  | 'assistida_criada'
+  | 'assistida_editada'
+  | 'assistida_desativada'
+  | 'agressor_criado'
+  | 'agressor_editado'
+  | 'notificacao_enviada'
+  | 'notificacao_escalada'
+  | 'ronda_iniciada'
+  | 'ronda_finalizada'
+  | 'checkin_realizado'
+  | 'visita_agendada'
+  | 'visita_concluida'
+  | 'usuario_criado'
+  | 'usuario_editado'
+  | 'config_alterada'
+  | 'relatorio_gerado';
+
+export interface AuditLog {
+  id: string;
+  usuario_id: string;
+  cidade_id: string | null;
+  acao: AuditAction;
+  entidade_tipo: string;
+  entidade_id: string | null;
+  detalhes: Record<string, unknown> | null;
+  ip_address: string | null;
+  created_at: string;
+  // Joined
+  usuario?: { nome: string; tipo: string };
+}
+
+// Notification escalation
+export type EscalationLevel = 'normal' | 'elevado' | 'critico' | 'emergencia';
+
+export interface NotificacaoEscalada extends NotificacaoPersonalizada {
+  nivel_escalacao: EscalationLevel;
+  escalada_em?: string;
+  escalada_para?: string;
+  tempo_sem_resposta_min?: number;
 }
 
 // Auth

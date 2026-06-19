@@ -24,8 +24,9 @@ export default function SunflowerButton({ progress, isTriggering, disabled, onSt
                 <path
                     key={`small-${i}`}
                     d="M120,85 Q130,55 120,35 Q110,55 120,85"
-                    fill={disabled ? "rgba(80, 80, 80, 0.1)" : (isFilled ? "#F59F00" : "rgba(245, 159, 0, 0.15)")}
-                    stroke={disabled ? "rgba(80, 80, 80, 0.2)" : (isFilled ? "#E67E22" : "rgba(230, 126, 34, 0.05)")}
+                    fill={disabled ? "rgba(80, 80, 80, 0.1)" : (isFilled ? "#F59F00" : "rgba(235, 145, 0, 0.35)")}
+                    stroke={disabled ? "rgba(80, 80, 80, 0.2)" : (isFilled ? "#E67E22" : "rgba(210, 110, 20, 0.25)")}
+
                     strokeWidth="0.5"
                     transform={`rotate(${angle}, 120, 120)`}
                     style={{
@@ -45,8 +46,8 @@ export default function SunflowerButton({ progress, isTriggering, disabled, onSt
                 <path
                     key={`main-${i}`}
                     d="M120,80 Q135,40 120,20 Q105,40 120,80"
-                    fill={disabled ? "rgba(100, 100, 100, 0.1)" : (isFilled ? "#FFD700" : "rgba(255, 215, 0, 0.2)")}
-                    stroke={disabled ? "rgba(100, 100, 100, 0.2)" : (isFilled ? "#F59F00" : "rgba(245, 159, 0, 0.1)")}
+                    fill={disabled ? "rgba(100, 100, 100, 0.1)" : (isFilled ? "#FFD700" : "rgba(245, 200, 0, 0.4)")}
+                    stroke={disabled ? "rgba(100, 100, 100, 0.2)" : (isFilled ? "#F59F00" : "rgba(230, 150, 0, 0.3)")}
                     strokeWidth="1"
                     transform={`rotate(${angle}, 120, 120)`}
                     style={{
@@ -134,7 +135,8 @@ export default function SunflowerButton({ progress, isTriggering, disabled, onSt
                     strokeWidth="2"
                     style={{
                         transition: 'transform 0.1s ease',
-                        transform: progress > 0 ? 'scale(1.05)' : 'scale(1)'
+                        transform: progress > 0 ? 'scale(1.05)' : 'scale(1)',
+                        transformOrigin: '120px 120px'
                     }}
                 />
 

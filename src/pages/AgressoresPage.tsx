@@ -123,7 +123,7 @@ export default function AgressoresPage() {
                         </div>
                     </div>
                 ) : (
-                    <div className="table-wrapper">
+                    <div className="table-container">
                         <table className="table">
                             <thead>
                                 <tr>

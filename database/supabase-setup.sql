@@ -1,5 +1,5 @@
 -- ============================================================
--- PMP Alerta — Setup Completo para Supabase
+-- Patrulha Alerta — Setup Completo para Supabase
 -- Execute este script no SQL Editor do Supabase
 -- ============================================================
 
@@ -418,8 +418,8 @@ $$ LANGUAGE plpgsql IMMUTABLE;
 -- ============================================================
 -- Nota: A senha deve ser configurada via Supabase Auth.
 -- Este insert é apenas referência, o hash real é feito pelo Supabase.
--- Email: alisson.maceio1@gmail.com
--- Senha: 07212616
+-- Email: configurado via variável de ambiente MASTER_EMAIL
+-- Senha: configurada via variável de ambiente MASTER_PASSWORD (NUNCA commitar senhas no código)
 
 -- IMPORTANTE: Crie o usuário pelo painel do Supabase Auth primeiro,
 -- depois insira o registro na tabela usuarios com o mesmo UUID.

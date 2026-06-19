@@ -276,40 +276,40 @@ export default function RondasPage() {
                     <h2 className="header-title" style={{ fontSize: '1.25rem' }}>Histórico de Patrulhas</h2>
                 </div>
 
-                <div className="card" style={{ padding: '1rem', overflowX: 'auto' }}>
+                <div className="table-container">
                     {isLoadingHistorico ? (
                         <div className="p-8 text-center text-muted">Carregando histórico...</div>
                     ) : historico.length === 0 ? (
                         <div className="p-8 text-center text-muted">Nenhuma patrulha registrada ainda.</div>
                     ) : (
-                        <table className="w-full text-left" style={{ borderCollapse: 'separate', borderSpacing: '0 0.5rem' }}>
+                        <table className="table">
                             <thead>
-                                <tr className="text-muted text-xs uppercase" style={{ background: 'var(--bg-tertiary)' }}>
-                                    <th className="p-3">Data/Hora</th>
-                                    <th className="p-3">Operador</th>
-                                    <th className="p-3">Status</th>
-                                    <th className="p-3 text-center">PBs</th>
-                                    <th className="p-3"></th>
+                                <tr>
+                                    <th>Data/Hora</th>
+                                    <th>Operador</th>
+                                    <th>Status</th>
+                                    <th className="text-center">PBs</th>
+                                    <th></th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {historico.map((h) => (
-                                    <tr key={h.id} className="hover:bg-[rgba(0,0,0,0.02)] transition-colors">
-                                        <td className="p-3 text-sm">
+                                    <tr key={h.id}>
+                                        <td>
                                             <div className="font-medium">
                                                 {format(new Date(h.created_at), "dd/MM/yy 'às' HH:mm", { locale: ptBR })}
                                             </div>
                                         </td>
-                                        <td className="p-3 text-sm">{h.admin_responsavel?.nome || 'Agente'}</td>
-                                        <td className="p-3">
+                                        <td>{h.admin_responsavel?.nome || 'Agente'}</td>
+                                        <td>
                                             <span className={`badge ${h.status === 'finalizada' ? 'badge-success' : h.status === 'ativa' ? 'badge-primary' : 'badge-secondary'}`}>
                                                 {h.status === 'finalizada' ? 'Concluída' : h.status === 'ativa' ? 'Em Andamento' : 'Pendente'}
                                             </span>
                                         </td>
-                                        <td className="p-3 text-sm text-center font-bold">
+                                        <td className="text-center font-bold">
                                             {h.assistidas_ids?.length || 0}
                                         </td>
-                                        <td className="p-3 text-right">
+                                        <td className="text-right">
                                             <button className="btn btn-ghost btn-sm" onClick={() => handleViewDetails(h)}>
                                                 <Info size={16} /> Detalhes
                                             </button>
@@ -362,7 +362,12 @@ export default function RondasPage() {
                                                         <div className="font-bold text-sm">{assistida?.nome_completo || 'Assistida Excluída'}</div>
                                                         <div className="text-xs text-muted">
                                                             {checkinDone
-                                                                ? `PB Realizado às ${format(new Date(checkinDone.data_hora), 'HH:mm')}`
+                                                                ? <>
+                                                                    PB Realizado às {format(new Date(checkinDone.data_hora), 'HH:mm')}
+                                                                    {checkinDone.tempo_permanencia_minutos != null && (
+                                                                        <span className="ml-2 badge badge-success badge-sm">{checkinDone.tempo_permanencia_minutos} min</span>
+                                                                    )}
+                                                                </>
                                                                 : 'Não visitada nesta rota'}
                                                         </div>
                                                     </div>

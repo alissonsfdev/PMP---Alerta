@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Building2, Plus, Trash2 } from 'lucide-react';
+import { Building2, Plus, Trash2, Lock, Unlock } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 export default function CidadesPage() {
@@ -49,6 +49,22 @@ export default function CidadesPage() {
         }
     };
 
+    const handleToggleBlock = async (id: string, currentBlocked: boolean, nome_cidade: string) => {
+        const action = currentBlocked ? 'desbloquear' : 'bloquear';
+        if (!window.confirm(`Deseja ${action} inserções de dados para a cidade "${nome_cidade}"?`)) return;
+
+        const { error } = await supabase
+            .from('cidades')
+            .update({ bloqueada: !currentBlocked })
+            .eq('id', id);
+
+        if (error) {
+            alert('Erro ao atualizar bloqueio: ' + error.message);
+        } else {
+            fetchCidades();
+        }
+    };
+
     return (
         <div className="fade-in">
             <div className="header">
@@ -65,13 +81,14 @@ export default function CidadesPage() {
 
             <div className="page-content" style={{ maxWidth: '800px' }}>
                 <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-                    <div className="table-wrapper">
+                    <div className="table-container">
                         <table className="table">
                             <thead>
                                 <tr>
                                     <th>Nome da Cidade</th>
                                     <th>Estado</th>
-                                    <th className="text-right">Ação</th>
+                                    <th style={{ textAlign: 'center' }}>Status</th>
+                                    <th className="text-right">Ações</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -84,9 +101,27 @@ export default function CidadesPage() {
                                             </div>
                                         </td>
                                         <td>{c.estado}</td>
-                                        <td className="text-right">
-                                            <button className="btn btn-ghost text-danger" onClick={() => handleDelete(c.id, c.nome)}>
-                                                <Trash2 size={18} />
+                                        <td style={{ textAlign: 'center' }}>
+                                            {c.bloqueada ? (
+                                                <span className="badge badge-danger" style={{ fontSize: '0.65rem' }}>
+                                                    <Lock size={11} style={{ marginRight: 4 }} /> Bloqueada
+                                                </span>
+                                            ) : (
+                                                <span className="badge badge-success" style={{ fontSize: '0.65rem' }}>
+                                                    <Unlock size={11} style={{ marginRight: 4 }} /> Ativa
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td className="text-right" style={{ display: 'flex', gap: '0.25rem', justifyContent: 'flex-end' }}>
+                                            <button
+                                                className={`btn btn-ghost btn-sm ${c.bloqueada ? 'text-success' : 'text-warning'}`}
+                                                title={c.bloqueada ? 'Desbloquear inserções' : 'Bloquear inserções'}
+                                                onClick={() => handleToggleBlock(c.id, !!c.bloqueada, c.nome)}
+                                            >
+                                                {c.bloqueada ? <Unlock size={16} /> : <Lock size={16} />}
+                                            </button>
+                                            <button className="btn btn-ghost btn-sm text-danger" onClick={() => handleDelete(c.id, c.nome)}>
+                                                <Trash2 size={16} />
                                             </button>
                                         </td>
                                     </tr>

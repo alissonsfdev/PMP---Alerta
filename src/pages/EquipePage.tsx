@@ -1,7 +1,7 @@
-﻿import React, { useState, useEffect } from 'react';
-import { UserPlus, Shield, Users, Mail, Building, Trash2 } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { UserPlus, Shield, Users, Mail, Building, Trash2, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { supabaseAdmin } from '../lib/adminClient';
+import { adminCreateUser, adminDeleteUser } from '../lib/adminApi';
 import useAuthStore from '../store/authStore';
 
 export default function EquipePage() {
@@ -59,8 +59,8 @@ export default function EquipePage() {
             alert('Preencha nome, email e senha!');
             return;
         }
-        if (!import.meta.env.VITE_SUPABASE_SERVICE_ROLE_KEY) {
-            alert('A chave VITE_SUPABASE_SERVICE_ROLE_KEY não está configurada no arquivo .env. É necessária para criar usuários (Role: service_role). Adicione e reinicie o servidor.');
+        if (senha.length < 8) {
+            alert('A senha deve ter no mínimo 8 caracteres.');
             return;
         }
 
@@ -71,35 +71,21 @@ export default function EquipePage() {
             return;
         }
 
-        const targetRole = isMaster() ? userType : 'admin';
+        const targetRole = (isMaster() || isCoordenador()) ? userType : 'admin';
 
         setIsSaving(true);
         try {
-            // 1. Create User in Auth using Service Role
-            const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
+            // Criar usuário via Edge Function segura (server-side)
+            const result = await adminCreateUser({
                 email,
                 password: senha,
-                email_confirm: true,
-                user_metadata: { nome, role: targetRole }
+                nome,
+                role: targetRole as 'admin' | 'coordenador' | 'assistida',
+                cidade_id: targetCidadeId,
             });
 
-            if (authError) throw authError;
-
-            // 2. Insert into 'usuarios' table
-            const { error: dbError } = await supabase.from('usuarios').insert([{
-                id: authData.user.id,
-                email,
-                nome,
-                tipo: targetRole,
-                cidade_id: targetCidadeId,
-                senha_hash: 'managed_by_auth',
-                ativo: true
-            }]);
-
-            if (dbError) {
-                // Se falhou no DB, deleta do Auth para limpar a sujeira (opcional mas boa prática)
-                await supabaseAdmin.auth.admin.deleteUser(authData.user.id);
-                throw dbError;
+            if (!result.success) {
+                throw new Error(result.error || 'Erro desconhecido');
             }
 
             alert('Administrador / Agente criado com sucesso!');
@@ -108,7 +94,6 @@ export default function EquipePage() {
             fetchUsuarios();
 
         } catch (error: any) {
-            console.error('Erro ao criar usuário:', error);
             alert(`Falha: ${error.message}`);
         } finally {
             setIsSaving(false);
@@ -119,11 +104,9 @@ export default function EquipePage() {
         if (!window.confirm("Atenção: deseja realmente revogar o acesso deste Agente? Ele não poderá mais acessar o painel.")) return;
 
         try {
-            const { error } = await supabaseAdmin.auth.admin.deleteUser(user_id);
-            if (error) throw error;
-
-            // Auth cascade might delete 'usuarios' record depending on DB config, but let's delete explicitly
-            await supabase.from('usuarios').delete().eq('id', user_id);
+            // Deletar via Edge Function segura (server-side)
+            const result = await adminDeleteUser(user_id);
+            if (!result.success) throw new Error(result.error || 'Erro desconhecido');
 
             alert('Usuário removido!');
             fetchUsuarios();
@@ -172,7 +155,7 @@ export default function EquipePage() {
                                 <td>{u.email}</td>
                                 <td>
                                     <span className={`badge ${u.tipo === 'master' ? 'badge-primary' : u.tipo === 'coordenador' ? 'badge-success' : 'badge-warning'}`}>
-                                        {u.tipo === 'master' ? 'Master' : u.tipo === 'coordenador' ? 'Coordenador' : 'Admin'}
+                                        {u.tipo === 'master' ? 'Master' : u.tipo === 'coordenador' ? 'Coordenador' : 'Operador'}
                                     </span>
                                 </td>
                                 <td>{u.cidades?.nome || 'N/A (Global)'}</td>
@@ -198,12 +181,12 @@ export default function EquipePage() {
 
             {/* Create Admin Modal */}
             {showModal && (
-                <div className="modal-overlay">
-                    <div className="modal-content" style={{ maxWidth: '400px' }}>
+                <div className="modal-overlay" onClick={() => setShowModal(false)}>
+                    <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
                         <div className="modal-header">
                             <h2 className="modal-title">Novo Operador / Admin</h2>
-                            <button className="btn btn-ghost" onClick={() => setShowModal(false)}>
-                                <UserPlus size={20} />
+                            <button className="btn btn-ghost btn-icon" onClick={() => setShowModal(false)}>
+                                <X size={18} />
                             </button>
                         </div>
                         <div className="modal-body">
@@ -211,7 +194,7 @@ export default function EquipePage() {
                                 <label className="form-label">Nome Completo</label>
                                 <div className="input-with-icon">
                                     <Users className="input-icon" size={18} />
-                                    <input className="form-input" placeholder="Ex: Sargento Carlos" value={nome} onChange={e => setNome(e.target.value)} />
+                                    <input className="form-input" placeholder="Ex: Agente Policial" value={nome} onChange={e => setNome(e.target.value)} />
                                 </div>
                             </div>
                             <div className="form-group">
@@ -229,16 +212,21 @@ export default function EquipePage() {
                                 </div>
                             </div>
 
-                            {isMaster() && (
+                            {(isMaster() || isCoordenador()) && (
                                 <div className="form-group">
-                                    <label className="form-label">Cargo</label>
+                                    <label className="form-label">Cargo / Função</label>
                                     <div className="input-with-icon">
                                         <Shield className="input-icon" size={18} />
                                         <select className="form-input form-select" value={userType} onChange={e => setUserType(e.target.value as any)}>
-                                            <option value="admin">Administrador / Agente</option>
+                                            <option value="admin">Operador (Agente de Campo)</option>
                                             <option value="coordenador">Coordenador (Gestor Regional)</option>
                                         </select>
                                     </div>
+                                    <p className="text-xs text-muted mt-1">
+                                        {userType === 'admin'
+                                            ? 'Operador: executa patrulhas, faz check-ins e relatórios.'
+                                            : 'Coordenador: gerencia operadores, encerra patrulhas e configura rondas.'}
+                                    </p>
                                 </div>
                             )}
 
@@ -258,7 +246,7 @@ export default function EquipePage() {
                                 </div>
                             )}
                         </div>
-                        <div className="modal-footer" style={{ marginTop: '1rem' }}>
+                        <div className="modal-footer">
                             <button className="btn btn-secondary" onClick={() => setShowModal(false)} disabled={isSaving}>Cancelar</button>
                             <button className="btn btn-primary" onClick={handleCreateAdmin} disabled={isSaving}>
                                 {isSaving ? 'Cadastrando...' : 'Cadastrar Agente'}

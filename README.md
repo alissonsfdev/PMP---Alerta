@@ -1,73 +1,55 @@
-# React + TypeScript + Vite
+# Patrulha Alerta
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+## Push Notifications Multiplataforma (FCM)
 
-Currently, two official plugins are available:
+O projeto agora possui fila de notificações com retry/log/deduplicação, disparos automáticos por evento (SOS/visita/medida), registro de tokens por dispositivo e suporte a deep link para Web, Web Mobile, Android, iOS e PWA instalado.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+### 1) Aplicar migration
 
-## React Compiler
+Execute no Supabase a migration:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- `supabase/migrations/20260302_push_notifications_multiplatform.sql`
 
-## Expanding the ESLint configuration
+### 2) Deploy da Edge Function
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+Deploy:
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+- `supabase/functions/push-dispatcher`
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+### 3) Variáveis de ambiente (Frontend)
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+Adicione no `.env`:
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+- `VITE_FIREBASE_API_KEY`
+- `VITE_FIREBASE_AUTH_DOMAIN`
+- `VITE_FIREBASE_PROJECT_ID`
+- `VITE_FIREBASE_STORAGE_BUCKET`
+- `VITE_FIREBASE_MESSAGING_SENDER_ID`
+- `VITE_FIREBASE_APP_ID`
+- `VITE_FIREBASE_VAPID_KEY`
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+### 4) Secrets da Edge Function
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+Configure no Supabase (Edge Functions):
+
+- `FCM_SERVER_KEY` (Server key do Firebase Cloud Messaging)
+- `APP_BASE_URL` (ex.: `https://app.seudominio.com`)
+
+### 5) Processamento contínuo
+
+Para operação 24/7 (sem depender de cliente online), configure um agendamento no Supabase para chamar a função `push-dispatcher` a cada 1 minuto com `runSchedulers=true`.
+
+Esse processamento cobre:
+
+- vencimento de medida (10 dias antes e no dia);
+- lembrete de visita (configurável, 60 min por padrão);
+- retries e reenvios pendentes da fila.
+
+### 6) Painel de reenvio manual
+
+Na tela de notificações existe a seção **Falhas de Push (Reenvio Manual)**, que consome:
+
+- `list_push_failures`
+- `request_push_resend`
+
+Após reenvio, a função `push-dispatcher` é executada automaticamente.

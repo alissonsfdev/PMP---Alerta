@@ -12,6 +12,13 @@ dist
 dist-ssr
 *.local
 
+# Environment files (NEVER commit credentials)
+.env
+.env.local
+.env.*.local
+.env.production
+.env.staging
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
@@ -22,3 +29,14 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Android local signing and SDK config
+android/local.properties
+android/keystore.properties
+android/*.keystore
+android/*.jks
+android/app/*.keystore
+android/app/*.jks
+
+# Sensitive data files
+tokens.json

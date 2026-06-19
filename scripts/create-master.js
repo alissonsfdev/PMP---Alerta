@@ -1,8 +1,14 @@
 import { createClient } from '@supabase/supabase-js';
+import 'dotenv/config';
 
-// Hardcoded for the script
-const SUPABASE_URL = 'https://yirhhgziksqnqhdobewc.supabase.co';
-const SERVICE_ROLE = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlpcmhoZ3ppa3NxbnFoZG9iZXdjIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3MjExNjAzMSwiZXhwIjoyMDg3NjkyMDMxfQ.9cROwUjy5B0JxkwpwSL-pQCS-blJaMRvdi0uNwDDYoU';
+// Credenciais carregadas do .env (NUNCA hardcode)
+const SUPABASE_URL = process.env.VITE_SUPABASE_URL;
+const SERVICE_ROLE = process.env.VITE_SUPABASE_SERVICE_ROLE_KEY;
+
+if (!SUPABASE_URL || !SERVICE_ROLE) {
+    console.error('\u274c Erro: VITE_SUPABASE_URL e VITE_SUPABASE_SERVICE_ROLE_KEY devem estar configurados no arquivo .env');
+    process.exit(1);
+}
 
 const supabaseAdmin = createClient(SUPABASE_URL, SERVICE_ROLE, {
     auth: {
@@ -12,8 +18,13 @@ const supabaseAdmin = createClient(SUPABASE_URL, SERVICE_ROLE, {
 });
 
 async function createMasterUser() {
-    const email = 'alisson.maceio1@gmail.com';
-    const password = 'PMP_alerta_master2026';
+    const email = process.env.MASTER_EMAIL || 'alisson.maceio1@gmail.com';
+    const password = process.env.MASTER_PASSWORD;
+
+    if (!password) {
+        console.error('\u274c Erro: defina MASTER_PASSWORD no .env antes de executar este script.');
+        process.exit(1);
+    }
 
     console.log(`Buscando ou criando usuário master (${email})...`);
 
