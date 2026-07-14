@@ -3,6 +3,7 @@ import { Building2, Mail, KeyRound, MapPin, Plus, Trash2, X, School, Hospital, H
 import { supabase } from '../lib/supabase';
 import { adminCreateUser, adminDeleteUser } from '../lib/adminApi';
 import useAuthStore from '../store/authStore';
+import { MobileExpandableCard, ResponsiveDataTable } from '../components/responsive';
 
 type PostoTipo = 'escola' | 'hospital' | 'posto_saude' | 'predio_publico';
 
@@ -248,8 +249,46 @@ export default function PostosFixosPage() {
                 </div>
             </div>
 
-            <div className="table-container mt-6">
-                <table className="table">
+            <ResponsiveDataTable
+                className="mt-6"
+                mobileCards={
+                    postos.length === 0 ? (
+                        <div className="card text-center text-muted">Nenhum posto fixo cadastrado.</div>
+                    ) : (
+                        <div className="mobile-expandable-list">
+                            {postos.map((posto) => (
+                                <MobileExpandableCard
+                                    key={posto.id}
+                                    title={posto.nome}
+                                    subtitle={posto.email}
+                                    status={
+                                        <span className="badge badge-primary">
+                                            <TipoIcon tipo={posto.tipo} size={14} />
+                                            {tipoLabel[posto.tipo]}
+                                        </span>
+                                    }
+                                    primaryInfo={[
+                                        { label: 'Cidade', value: posto.cidades?.nome || 'N/A' },
+                                        { label: 'Coordenadas', value: `${posto.latitude.toFixed(5)}, ${posto.longitude.toFixed(5)}` },
+                                    ]}
+                                    expandedInfo={[
+                                        { label: 'Email', value: posto.email },
+                                        { label: 'Tipo', value: tipoLabel[posto.tipo] },
+                                        { label: 'Cidade', value: posto.cidades?.nome || 'N/A' },
+                                        { label: 'Latitude', value: posto.latitude.toFixed(6) },
+                                        { label: 'Longitude', value: posto.longitude.toFixed(6) },
+                                    ]}
+                                    actions={[
+                                        { label: 'Excluir posto', onClick: () => handleDeletePosto(posto), primary: true, destructive: true, icon: <Trash2 size={16} /> },
+                                    ]}
+                                />
+                            ))}
+                        </div>
+                    )
+                }
+            >
+                <div className="table-container">
+                    <table className="table">
                     <thead>
                         <tr>
                             <th>Nome</th>
@@ -288,8 +327,9 @@ export default function PostosFixosPage() {
                             </tr>
                         )}
                     </tbody>
-                </table>
-            </div>
+                    </table>
+                </div>
+            </ResponsiveDataTable>
 
             {showModal && (
                 <div className="modal-overlay" onClick={() => setShowModal(false)}>

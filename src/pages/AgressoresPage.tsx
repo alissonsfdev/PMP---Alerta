@@ -2,6 +2,7 @@
 import useAuthStore from '../store/authStore';
 import { Shield, Search, AlertTriangle, Fingerprint, Save, X, Edit2 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { MobileExpandableCard, ResponsiveDataTable } from '../components/responsive';
 
 interface Agressor {
     id: string;
@@ -123,63 +124,95 @@ export default function AgressoresPage() {
                         </div>
                     </div>
                 ) : (
-                    <div className="table-container">
-                        <table className="table">
-                            <thead>
-                                <tr>
-                                    <th>Agressor</th>
-                                    <th>Assistida Vinculada</th>
-                                    <th>Risco</th>
-                                    <th>Restrição (m)</th>
-                                    <th>Observações</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {filteredAgressores.map(agressor => (
-                                    <tr key={agressor.id} onClick={() => handleOpenModal(agressor)} style={{ cursor: 'pointer' }} className="hover:bg-gray-50 dark:hover:bg-gray-800">
-                                        <td>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                                                {agressor.foto_url ? (
-                                                    <img src={agressor.foto_url} alt="Agressor" style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover' }} />
-                                                ) : (
-                                                    <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--bg-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
-                                                        <Fingerprint size={20} />
-                                                    </div>
-                                                )}
-                                                <div>
-                                                    <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{agressor.nome_completo}</div>
-                                                    <div style={{ fontSize: 'var(--font-size-xs)', color: 'var(--text-muted)' }}>{agressor.cpf}</div>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td>
-                                            <span style={{ fontWeight: 500 }}>{agressor.assistidas?.nome_completo || 'Desconhecida'}</span>
-                                        </td>
-                                        <td>
-                                            {agressor.nivel_risco === 'alto' ? (
-                                                <span className="badge badge-danger"><AlertTriangle size={12} /> ALTO</span>
-                                            ) : agressor.nivel_risco === 'medio' ? (
-                                                <span className="badge badge-warning">MÉDIO</span>
-                                            ) : (
-                                                <span className="badge badge-neutral">BAIXO</span>
-                                            )}
-                                        </td>
-                                        <td>
-                                            {agressor.distancia_minima_restricao_metros}m
-                                        </td>
-                                        <td style={{ maxWidth: '200px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{agressor.observacoes || '-'}</span>
-                                                <button className="btn btn-ghost btn-icon" onClick={(e) => { e.stopPropagation(); handleOpenModal(agressor); }}>
-                                                    <Edit2 size={14} />
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
+                    <ResponsiveDataTable
+                        mobileCards={
+                            <div className="mobile-expandable-list">
+                                {filteredAgressores.map((agressor) => (
+                                    <MobileExpandableCard
+                                        key={agressor.id}
+                                        title={agressor.nome_completo || 'Agressor sem nome'}
+                                        subtitle={`Vinculado a ${agressor.assistidas?.nome_completo || 'assistida desconhecida'}`}
+                                        status={agressor.nivel_risco === 'alto' ? (
+                                            <span className="badge badge-danger"><AlertTriangle size={12} /> ALTO</span>
+                                        ) : agressor.nivel_risco === 'medio' ? (
+                                            <span className="badge badge-warning">MÉDIO</span>
+                                        ) : (
+                                            <span className="badge badge-neutral">BAIXO</span>
+                                        )}
+                                        primaryInfo={[
+                                            { label: 'CPF', value: agressor.cpf || '-' },
+                                            { label: 'Restrição', value: `${agressor.distancia_minima_restricao_metros || 0}m` },
+                                        ]}
+                                        expandedInfo={[
+                                            { label: 'Assistida vinculada', value: agressor.assistidas?.nome_completo || 'Desconhecida' },
+                                            { label: 'Observações', value: agressor.observacoes || '-' },
+                                        ]}
+                                        actions={[
+                                            { label: 'Editar observações', onClick: () => handleOpenModal(agressor), primary: true, icon: <Edit2 size={16} /> },
+                                        ]}
+                                    />
                                 ))}
-                            </tbody>
-                        </table>
-                    </div>
+                            </div>
+                        }
+                    >
+                        <div className="table-container">
+                            <table className="table">
+                                <thead>
+                                    <tr>
+                                        <th>Agressor</th>
+                                        <th>Assistida Vinculada</th>
+                                        <th>Risco</th>
+                                        <th>Restrição (m)</th>
+                                        <th>Observações</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {filteredAgressores.map(agressor => (
+                                        <tr key={agressor.id} onClick={() => handleOpenModal(agressor)} style={{ cursor: 'pointer' }} className="hover:bg-gray-50 dark:hover:bg-gray-800">
+                                            <td>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                                                    {agressor.foto_url ? (
+                                                        <img src={agressor.foto_url} alt="Agressor" style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover' }} />
+                                                    ) : (
+                                                        <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--bg-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+                                                            <Fingerprint size={20} />
+                                                        </div>
+                                                    )}
+                                                    <div>
+                                                        <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{agressor.nome_completo}</div>
+                                                        <div style={{ fontSize: 'var(--font-size-xs)', color: 'var(--text-muted)' }}>{agressor.cpf}</div>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <span style={{ fontWeight: 500 }}>{agressor.assistidas?.nome_completo || 'Desconhecida'}</span>
+                                            </td>
+                                            <td>
+                                                {agressor.nivel_risco === 'alto' ? (
+                                                    <span className="badge badge-danger"><AlertTriangle size={12} /> ALTO</span>
+                                                ) : agressor.nivel_risco === 'medio' ? (
+                                                    <span className="badge badge-warning">MÉDIO</span>
+                                                ) : (
+                                                    <span className="badge badge-neutral">BAIXO</span>
+                                                )}
+                                            </td>
+                                            <td>
+                                                {agressor.distancia_minima_restricao_metros}m
+                                            </td>
+                                            <td style={{ maxWidth: '200px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{agressor.observacoes || '-'}</span>
+                                                    <button className="btn btn-ghost btn-icon" onClick={(e) => { e.stopPropagation(); handleOpenModal(agressor); }}>
+                                                        <Edit2 size={14} />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </ResponsiveDataTable>
                 )}
             </div>
 

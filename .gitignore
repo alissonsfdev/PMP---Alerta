@@ -40,3 +40,4 @@ android/app/*.jks
 
 # Sensitive data files
 tokens.json
+.vercel

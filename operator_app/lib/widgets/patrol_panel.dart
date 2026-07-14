@@ -134,7 +134,10 @@ class _MinimizedBar extends StatelessWidget {
             child: Text(
               patrol.currentTargetName!,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
+              style: TextStyle(
+                fontSize: 12,
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+              ),
             ),
           ),
         ],
@@ -215,7 +218,10 @@ class _ExpandedContent extends StatelessWidget {
                 children: [
                   Text(
                     _phaseLabel,
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
                   ),
                   Text(
                     'C${patrol.cycleNumber}: ${patrol.visitedCount}/${patrol.totalCount} ${patrol.activePatrol?.isPostoMode == true ? 'postos' : 'assistidas'}',
@@ -252,13 +258,13 @@ class _ExpandedContent extends StatelessWidget {
           ),
         ],
 
-        // ── Check-in Progress Balloon ──
+        // â”€â”€ Check-in Progress Balloon â”€â”€
         if (patrol.isDwelling && patrol.dwellTotalSeconds > 0) ...[
           const SizedBox(height: 10),
           _CheckInProgressBalloon(patrol: patrol),
         ],
 
-        // ── Location Changed Warning Banner ──
+        // â”€â”€ Location Changed Warning Banner â”€â”€
         if (patrol.locationChangedWarning != null) ...[
           const SizedBox(height: 8),
           Container(
@@ -290,19 +296,23 @@ class _ExpandedContent extends StatelessWidget {
         const SizedBox(height: 12),
 
         // Action buttons
-        Row(
-          children: [
-            if (patrol.phase == PatrolPhase.idle)
-              Expanded(
-                child: FilledButton.icon(
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final stacked = constraints.maxWidth < 340;
+            final buttons = <Widget>[];
+
+            if (patrol.phase == PatrolPhase.idle) {
+              buttons.add(
+                FilledButton.icon(
                   onPressed: onStartExecution,
                   icon: const Icon(Icons.play_arrow),
                   label: const Text('Iniciar Execução'),
                 ),
-              ),
-            if (patrol.phase == PatrolPhase.active) ...[
-              Expanded(
-                child: FilledButton.icon(
+              );
+            }
+            if (patrol.phase == PatrolPhase.active) {
+              buttons.add(
+                FilledButton.icon(
                   onPressed: onCheckIn,
                   icon: const Icon(Icons.check),
                   label: const Text('Check-in'),
@@ -310,25 +320,47 @@ class _ExpandedContent extends StatelessWidget {
                     backgroundColor: const Color(0xFF2E7D32),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: onPause,
-                icon: const Icon(Icons.pause),
-                label: const Text('Pausar'),
-              ),
-            ],
-            if (patrol.phase == PatrolPhase.paused)
-              Expanded(
-                child: FilledButton.icon(
+              );
+              buttons.add(
+                OutlinedButton.icon(
+                  onPressed: onPause,
+                  icon: const Icon(Icons.pause),
+                  label: const Text('Pausar'),
+                ),
+              );
+            }
+            if (patrol.phase == PatrolPhase.paused) {
+              buttons.add(
+                FilledButton.icon(
                   onPressed: onResume,
                   icon: const Icon(Icons.play_arrow),
                   label: const Text('Retomar'),
                 ),
-              ),
-          ],
-        ),
+              );
+            }
 
+            if (stacked || buttons.length == 1) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < buttons.length; i++) ...[
+                    buttons[i],
+                    if (i < buttons.length - 1) const SizedBox(height: 8),
+                  ],
+                ],
+              );
+            }
+
+            return Row(
+              children: [
+                for (var i = 0; i < buttons.length; i++) ...[
+                  Expanded(child: buttons[i]),
+                  if (i < buttons.length - 1) const SizedBox(width: 8),
+                ],
+              ],
+            );
+          },
+        ),
         if (patrol.isLoading)
           const Padding(
             padding: EdgeInsets.only(top: 8),
@@ -339,10 +371,10 @@ class _ExpandedContent extends StatelessWidget {
   }
 
   String get _phaseLabel => switch (patrol.phase) {
-        PatrolPhase.idle => 'Patrulha Disponível',
-        PatrolPhase.active => 'Em Patrulha',
-        PatrolPhase.paused => 'Pausada',
-      };
+    PatrolPhase.idle => 'Patrulha DisponÃ­vel',
+    PatrolPhase.active => 'Em Patrulha',
+    PatrolPhase.paused => 'Pausada',
+  };
 }
 
 /// Prominent check-in progress balloon with gradient
@@ -384,7 +416,7 @@ class _CheckInProgressBalloon extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Check-in automático em ${patrol.dwellRemainingSeconds}s',
+                  'Check-in automÃ¡tico em ${patrol.dwellRemainingSeconds}s',
                   style: const TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 15,
@@ -402,7 +434,9 @@ class _CheckInProgressBalloon extends StatelessWidget {
                       value: progress,
                       strokeWidth: 4,
                       backgroundColor: Colors.white.withValues(alpha: 0.25),
-                      valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                      valueColor: const AlwaysStoppedAnimation<Color>(
+                        Colors.white,
+                      ),
                     ),
                     Text(
                       '${patrol.dwellRemainingSeconds}',
@@ -430,7 +464,11 @@ class _CheckInProgressBalloon extends StatelessWidget {
           const SizedBox(height: 8),
           Row(
             children: [
-              const Icon(Icons.person_pin_circle, size: 16, color: Colors.white70),
+              const Icon(
+                Icons.person_pin_circle,
+                size: 16,
+                color: Colors.white70,
+              ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(

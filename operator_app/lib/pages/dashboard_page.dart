@@ -705,13 +705,15 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     final lng = (assistida?['longitude_residencia'] as num?)?.toDouble();
     if (lat != null && lng != null) {
       // Persist active operation for resume after restart
-      ActiveOperationService.instance.save(ActiveOperation(
-        type: ActiveOperationType.visit,
-        id: visitId,
-        targetLat: lat,
-        targetLng: lng,
-        targetName: assistida?['nome_completo'] as String? ?? 'Visita',
-      ));
+      ActiveOperationService.instance.save(
+        ActiveOperation(
+          type: ActiveOperationType.visit,
+          id: visitId,
+          targetLat: lat,
+          targetLng: lng,
+          targetName: assistida?['nome_completo'] as String? ?? 'Visita',
+        ),
+      );
       await NativeBridge.openNavigation(latitude: lat, longitude: lng);
     }
     _notifyRealtime(
@@ -855,10 +857,10 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
 
   void _onResumeOperation(ActiveOperation op) {
     // Navigate to the map page with focus on the target
-    Navigator.of(context).pushNamed('/map', arguments: {
-      'focusLat': op.targetLat,
-      'focusLng': op.targetLng,
-    });
+    Navigator.of(context).pushNamed(
+      '/map',
+      arguments: {'focusLat': op.targetLat, 'focusLng': op.targetLng},
+    );
   }
 
   void _onNavigateExternal(ActiveOperation op) {
@@ -1456,7 +1458,8 @@ class _ResumeOperationCard extends StatelessWidget {
       ),
     };
 
-    final subtitle = operation.type == ActiveOperationType.patrol &&
+    final subtitle =
+        operation.type == ActiveOperationType.patrol &&
             operation.visited != null &&
             operation.total != null
         ? '${operation.visited}/${operation.total} visitadas • ${operation.targetName}'
@@ -1501,21 +1504,19 @@ class _ResumeOperationCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: onResume,
-                    icon: const Icon(Icons.play_arrow),
-                    label: const Text('Retomar'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: color,
-                    ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final stacked = constraints.maxWidth < 340;
+                final resumeButton = FilledButton.icon(
+                  onPressed: onResume,
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('Retomar'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: color,
                   ),
-                ),
-                const SizedBox(width: 12),
-                FilledButton.tonalIcon(
+                );
+                final navigateButton = FilledButton.tonalIcon(
                   onPressed: onNavigate,
                   icon: const Icon(Icons.navigation),
                   label: const Text('Navegar'),
@@ -1523,8 +1524,27 @@ class _ResumeOperationCard extends StatelessWidget {
                     backgroundColor: Colors.white24,
                     foregroundColor: Colors.white,
                   ),
-                ),
-              ],
+                );
+
+                if (stacked) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      resumeButton,
+                      const SizedBox(height: 8),
+                      navigateButton,
+                    ],
+                  );
+                }
+
+                return Row(
+                  children: [
+                    Expanded(child: resumeButton),
+                    const SizedBox(width: 12),
+                    navigateButton,
+                  ],
+                );
+              },
             ),
           ],
         ),

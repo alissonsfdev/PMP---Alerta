@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Building2, Plus, Trash2, Lock, Unlock } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { MobileExpandableCard, ResponsiveDataTable } from '../components/responsive';
 
 export default function CidadesPage() {
     const [cidades, setCidades] = useState<any[]>([]);
@@ -81,6 +82,37 @@ export default function CidadesPage() {
 
             <div className="page-content" style={{ maxWidth: '800px' }}>
                 <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+                    <ResponsiveDataTable
+                        mobileCards={
+                            <div className="mobile-expandable-list">
+                                {cidades.map((c) => (
+                                    <MobileExpandableCard
+                                        key={c.id}
+                                        title={c.nome}
+                                        subtitle={`Estado: ${c.estado}`}
+                                        status={c.bloqueada ? (
+                                            <span className="badge badge-danger"><Lock size={11} /> Bloqueada</span>
+                                        ) : (
+                                            <span className="badge badge-success"><Unlock size={11} /> Ativa</span>
+                                        )}
+                                        expandedInfo={[
+                                            { label: 'Estado', value: c.estado },
+                                            { label: 'Status', value: c.bloqueada ? 'Bloqueada para inserções' : 'Ativa para inserções' },
+                                        ]}
+                                        actions={[
+                                            {
+                                                label: c.bloqueada ? 'Desbloquear inserções' : 'Bloquear inserções',
+                                                onClick: () => handleToggleBlock(c.id, !!c.bloqueada, c.nome),
+                                                primary: true,
+                                                icon: c.bloqueada ? <Unlock size={16} /> : <Lock size={16} />,
+                                            },
+                                            { label: 'Excluir cidade', onClick: () => handleDelete(c.id, c.nome), destructive: true, icon: <Trash2 size={16} /> },
+                                        ]}
+                                    />
+                                ))}
+                            </div>
+                        }
+                    >
                     <div className="table-container">
                         <table className="table">
                             <thead>
@@ -129,6 +161,7 @@ export default function CidadesPage() {
                             </tbody>
                         </table>
                     </div>
+                    </ResponsiveDataTable>
                     {cidades.length === 0 && (
                         <div className="empty-state" style={{ padding: '3rem 2rem' }}>
                             <Building2 size={48} className="empty-state-icon" />

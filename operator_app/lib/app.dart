@@ -73,6 +73,7 @@ class _OperatorAppState extends ConsumerState<OperatorApp>
           brightness: Brightness.light,
         ),
         useMaterial3: true,
+        visualDensity: VisualDensity.standard,
         appBarTheme: const AppBarTheme(centerTitle: true, elevation: 0),
       ),
       darkTheme: ThemeData(
@@ -81,6 +82,7 @@ class _OperatorAppState extends ConsumerState<OperatorApp>
           brightness: Brightness.dark,
         ),
         useMaterial3: true,
+        visualDensity: VisualDensity.standard,
       ),
       themeMode: ThemeMode.system,
       home: auth.isLoading

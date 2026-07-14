@@ -42,9 +42,7 @@ class _SosPageState extends ConsumerState<SosPage> {
             body: Center(child: CircularProgressIndicator()),
           );
         }
-        final ativosCount = state.alerts
-            .where((a) => a.isActive)
-            .length;
+        final ativosCount = state.alerts.where((a) => a.isActive).length;
         return Scaffold(
           appBar: AppBar(
             title: const Text('Alertas SOS'),
@@ -76,37 +74,43 @@ class _SosPageState extends ConsumerState<SosPage> {
           body: state.isLoading
               ? const Center(child: CircularProgressIndicator())
               : state.alerts.isEmpty
-                  ? const Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.check_circle, size: 64, color: Colors.green),
-                          SizedBox(height: 16),
-                          Text(
-                            'Nenhum alerta SOS ativo',
-                            style: TextStyle(fontSize: 18),
-                          ),
-                        ],
+              ? const Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.check_circle, size: 64, color: Colors.green),
+                      SizedBox(height: 16),
+                      Text(
+                        'Nenhum alerta SOS ativo',
+                        style: TextStyle(fontSize: 18),
                       ),
-                    )
-                  : RefreshIndicator(
-                      onRefresh: () => SosFlowService.instance.loadAlerts(),
-                      child: ListView.builder(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: state.alerts.length,
-                        itemBuilder: (ctx, i) => _SosCard(
-                          alert: state.alerts[i],
-                          isMaster: auth.isMaster,
-                          currentUserId: auth.userId,
-                          dwellText: SosFlowService.instance.dwellText(state.alerts[i]),
-                          distanceText: SosFlowService.instance.distanceText(state.alerts[i]),
-                          onIniciar: () => _handleIniciar(state.alerts[i]),
-                          onReport: () => _submitReport(state.alerts[i]),
-                          onCancel: () => _confirmCancel(state.alerts[i]),
-                          onNavigate: () => SosFlowService.instance.openNavigation(state.alerts[i]),
-                        ),
+                    ],
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: () => SosFlowService.instance.loadAlerts(),
+                  child: ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: state.alerts.length,
+                    itemBuilder: (ctx, i) => _SosCard(
+                      alert: state.alerts[i],
+                      isMaster: auth.isMaster,
+                      currentUserId: auth.userId,
+                      dwellText: SosFlowService.instance.dwellText(
+                        state.alerts[i],
+                      ),
+                      distanceText: SosFlowService.instance.distanceText(
+                        state.alerts[i],
+                      ),
+                      onIniciar: () => _handleIniciar(state.alerts[i]),
+                      onReport: () => _submitReport(state.alerts[i]),
+                      onCancel: () => _confirmCancel(state.alerts[i]),
+                      onNavigate: () => SosFlowService.instance.openNavigation(
+                        state.alerts[i],
                       ),
                     ),
+                  ),
+                ),
         );
       },
     );
@@ -130,6 +134,12 @@ class _SosPageState extends ConsumerState<SosPage> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 24,
+          ),
+          actionsOverflowDirection: VerticalDirection.down,
+          actionsOverflowButtonSpacing: 8,
           title: const Text('Relatório de Ocorrência SOS'),
           content: SingleChildScrollView(
             child: Column(
@@ -148,7 +158,8 @@ class _SosPageState extends ConsumerState<SosPage> {
                   autofocus: true,
                   decoration: const InputDecoration(
                     labelText: 'Relatório da Ocorrência *',
-                    hintText: 'Ex: Ao chegar no local, a assistida informou que o agressor tentou forçar entrada na residência...',
+                    hintText:
+                        'Ex: Ao chegar no local, a assistida informou que o agressor tentou forçar entrada na residência...',
                     hintMaxLines: 3,
                     border: OutlineInputBorder(),
                     alignLabelWithHint: true,
@@ -164,9 +175,18 @@ class _SosPageState extends ConsumerState<SosPage> {
             ),
             FilledButton.icon(
               icon: isSaving
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
                   : const Icon(Icons.check_circle, size: 18),
-              label: Text(isSaving ? 'Encerrando...' : 'Encerrar SOS com Relatório'),
+              label: Text(
+                isSaving ? 'Encerrando...' : 'Encerrar SOS com Relatório',
+              ),
               style: FilledButton.styleFrom(backgroundColor: Colors.green),
               onPressed: isSaving
                   ? null
@@ -174,7 +194,9 @@ class _SosPageState extends ConsumerState<SosPage> {
                       final text = controller.text.trim();
                       if (text.isEmpty) {
                         ScaffoldMessenger.of(ctx).showSnackBar(
-                          const SnackBar(content: Text('O relatório não pode estar vazio.')),
+                          const SnackBar(
+                            content: Text('O relatório não pode estar vazio.'),
+                          ),
                         );
                         return;
                       }
@@ -195,6 +217,9 @@ class _SosPageState extends ConsumerState<SosPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        actionsOverflowDirection: VerticalDirection.down,
+        actionsOverflowButtonSpacing: 8,
         title: const Text('Cancelar SOS'),
         content: const Text(
           'Tem certeza que deseja CANCELAR este acionamento SOS? Esta ação não pode ser desfeita.',
@@ -247,7 +272,8 @@ class _SosCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isResponsavel = alert.adminResponsavelId == null ||
+    final isResponsavel =
+        alert.adminResponsavelId == null ||
         alert.adminResponsavelId == currentUserId;
     final statusLabel = switch (alert.status) {
       SosStatus.ativo => 'Ativo',
@@ -280,14 +306,12 @@ class _SosCard extends StatelessWidget {
     final borderColor = isActive
         ? Colors.red
         : alert.status == SosStatus.finalizado
-            ? Colors.green
-            : Colors.orange;
+        ? Colors.green
+        : Colors.orange;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       clipBehavior: Clip.antiAlias,
       child: Container(
         decoration: BoxDecoration(
@@ -302,7 +326,10 @@ class _SosCard extends StatelessWidget {
               Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: statusColor,
                       borderRadius: BorderRadius.circular(4),
@@ -339,18 +366,32 @@ class _SosCard extends StatelessWidget {
               const SizedBox(height: 8),
 
               // ── Elapsed time + phone + fora de residência ──
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Icon(Icons.access_time, size: 12, color: Colors.grey[500]),
-                  const SizedBox(width: 4),
-                  Text(
-                    '${_tempoDecorrido(alert.createdAt)} atrás',
-                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.access_time,
+                        size: 12,
+                        color: Colors.grey[500],
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${_tempoDecorrido(alert.createdAt)} atrás',
+                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                      ),
+                    ],
                   ),
-                  if (alert.foraResidencia) ...[
-                    const SizedBox(width: 8),
+                  if (alert.foraResidencia)
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.orange.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(4),
@@ -364,14 +405,12 @@ class _SosCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                  ],
-                  if (alert.assistidaTelefone != null && alert.assistidaTelefone!.isNotEmpty) ...[
-                    const SizedBox(width: 8),
+                  if (alert.assistidaTelefone != null &&
+                      alert.assistidaTelefone!.isNotEmpty)
                     Text(
                       '\u{1F4DE} ${alert.assistidaTelefone}',
                       style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                     ),
-                  ],
                 ],
               ),
 
@@ -386,9 +425,15 @@ class _SosCard extends StatelessWidget {
                       'Atendido por: ',
                       style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                     ),
-                    Text(
-                      alert.adminResponsavelNome ?? alert.adminResponsavelId!,
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    Expanded(
+                      child: Text(
+                        alert.adminResponsavelNome ?? alert.adminResponsavelId!,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -432,11 +477,17 @@ class _SosCard extends StatelessWidget {
                     if (alert.confirmadoEm != null)
                       _timelineChip('\u{2705} Recebido', alert.confirmadoEm!),
                     if (alert.emDeslocamentoEm != null)
-                      _timelineChip('\u{1F694} Deslocando', alert.emDeslocamentoEm!),
+                      _timelineChip(
+                        '\u{1F694} Deslocando',
+                        alert.emDeslocamentoEm!,
+                      ),
                     if (alert.chegouLocalEm != null)
                       _timelineChip('\u{1F4CD} No Local', alert.chegouLocalEm!),
                     if (alert.finalizadoEm != null)
-                      _timelineChip('\u{2714}\u{FE0F} Encerrado', alert.finalizadoEm!),
+                      _timelineChip(
+                        '\u{2714}\u{FE0F} Encerrado',
+                        alert.finalizadoEm!,
+                      ),
                   ],
                 ),
               ],
@@ -448,7 +499,9 @@ class _SosCard extends StatelessWidget {
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Column(
@@ -456,7 +509,11 @@ class _SosCard extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.description, size: 14, color: Colors.grey[600]),
+                          Icon(
+                            Icons.description,
+                            size: 14,
+                            color: Colors.grey[600],
+                          ),
                           const SizedBox(width: 4),
                           Text(
                             'Relatório',
@@ -530,8 +587,15 @@ class _SosCard extends StatelessWidget {
                   // Master: Cancel SOS
                   if (isMaster && isActive)
                     TextButton.icon(
-                      icon: Icon(Icons.cancel, size: 16, color: Colors.grey[500]),
-                      label: Text('Cancelar', style: TextStyle(color: Colors.grey[500])),
+                      icon: Icon(
+                        Icons.cancel,
+                        size: 16,
+                        color: Colors.grey[500],
+                      ),
+                      label: Text(
+                        'Cancelar',
+                        style: TextStyle(color: Colors.grey[500]),
+                      ),
                       onPressed: onCancel,
                     ),
                 ],

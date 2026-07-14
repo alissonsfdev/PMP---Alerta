@@ -20,6 +20,7 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { MobileExpandableCard, ResponsiveDataTable } from '../components/responsive';
 
 interface VisitHistory {
     id: string;
@@ -33,6 +34,7 @@ interface VisitHistory {
 
 interface PatrolHistory {
     id: string;
+    admin_id: string;
     created_at: string;
     iniciada_em: string;
     finalizada_em: string;
@@ -43,6 +45,7 @@ interface PatrolHistory {
     tempo_pausado_ms?: number;
     encerrado_por?: string;
     tipo_encerramento?: string;
+    encerrado_por_user?: { nome: string };
 }
 
 export default function HistoricoPatrulhasPage() {
@@ -203,6 +206,119 @@ export default function HistoricoPatrulhasPage() {
         p.admin?.nome?.toLowerCase().includes(searchTerm.toLowerCase())
     );
 
+    const mobileHistoryCards = activeTab === 'visitas' ? (
+        <div className="mobile-expandable-list">
+            {isLoading ? (
+                <div className="card text-center text-muted">Carregando histórico...</div>
+            ) : filteredVisitas.length === 0 ? (
+                <div className="card text-center text-muted">Nenhum registro encontrado.</div>
+            ) : (
+                filteredVisitas.map((item) => (
+                    <MobileExpandableCard
+                        key={item.id}
+                        title={item.assistida?.nome_completo || 'Assistida'}
+                        subtitle={item.admin?.nome || 'Não designado'}
+                        status={
+                            <span className={`badge badge-sm ${item.status === 'concluida' ? 'badge-success' :
+                                item.status === 'em_rota' ? 'badge-primary' : 'badge-secondary'
+                                }`}>
+                                {item.status.toUpperCase()}
+                            </span>
+                        }
+                        primaryInfo={[
+                            { label: 'Data', value: formatVisitDate(item.data_programada) },
+                            {
+                                label: 'Execução',
+                                value: item.iniciada_em
+                                    ? `${format(new Date(item.iniciada_em), 'HH:mm')} - ${item.concluida_em ? format(new Date(item.concluida_em), 'HH:mm') : '...'}`
+                                    : 'Não iniciada',
+                            },
+                        ]}
+                        expandedInfo={[
+                            { label: 'Assistida', value: item.assistida?.nome_completo || '-' },
+                            { label: 'Agente', value: item.admin?.nome || 'Não designado' },
+                            { label: 'Status', value: item.status.toUpperCase() },
+                        ]}
+                    />
+                ))
+            )}
+        </div>
+    ) : (
+        <div className="mobile-expandable-list">
+            {isLoading ? (
+                <div className="card text-center text-muted">Carregando histórico...</div>
+            ) : filteredPatrulhas.length === 0 ? (
+                <div className="card text-center text-muted">Nenhum registro encontrado.</div>
+            ) : (
+                filteredPatrulhas.map((item) => (
+                    <MobileExpandableCard
+                        key={item.id}
+                        title={item.admin?.nome || 'Agente'}
+                        subtitle={format(new Date(item.created_at), 'dd/MM/yy HH:mm')}
+                        status={
+                            <span className={`badge badge-sm ${item.status === 'finalizada' ? 'badge-success' : 'badge-primary'}`}>
+                                {item.status.toUpperCase()}
+                            </span>
+                        }
+                        primaryInfo={[
+                            { label: 'PBs', value: item.assistidas_ids?.length || 0 },
+                            {
+                                label: 'Duração',
+                                value: item.iniciada_em && item.finalizada_em
+                                    ? `${format(new Date(item.iniciada_em), 'HH:mm')} até ${format(new Date(item.finalizada_em), 'HH:mm')}`
+                                    : '-',
+                            },
+                        ]}
+                        expandedInfo={[
+                            { label: 'Pausas', value: item.pausas_count > 0 ? `${item.pausas_count}x` : '-' },
+                            { label: 'Encerramento', value: item.encerrado_por_user?.nome || '-' },
+                            { label: 'Tipo', value: item.tipo_encerramento || 'Operador' },
+                        ]}
+                        actions={[
+                            {
+                                label: expandedPatrol === item.id ? 'Ocultar checkins' : 'Ver checkins',
+                                primary: true,
+                                icon: expandedPatrol === item.id ? <ChevronUp size={16} /> : <ChevronDown size={16} />,
+                                onClick: async () => {
+                                    if (expandedPatrol === item.id) {
+                                        setExpandedPatrol(null);
+                                    } else {
+                                        setExpandedPatrol(item.id);
+                                        if (!patrolCheckins[item.id]) {
+                                            const { data } = await supabase
+                                                .from('checkins_ronda')
+                                                .select('*, assistida:assistida_id(nome_completo)')
+                                                .eq('admin_id', item.admin_id)
+                                                .gte('data_hora', item.iniciada_em)
+                                                .lte('data_hora', item.finalizada_em || new Date().toISOString())
+                                                .order('data_hora', { ascending: true });
+                                            setPatrolCheckins(prev => ({ ...prev, [item.id]: data || [] }));
+                                        }
+                                    }
+                                },
+                            },
+                        ]}
+                    />
+                ))
+            )}
+            {expandedPatrol && patrolCheckins[expandedPatrol] && (
+                <div className="card">
+                    <h4 className="font-bold text-sm mb-3 flex items-center gap-2">
+                        <MapPin size={14} /> Checkins da patrulha
+                    </h4>
+                    <div className="mobile-expandable-list">
+                        {patrolCheckins[expandedPatrol].map((checkin: any, idx: number) => (
+                            <div key={checkin.id} className="bg-tertiary rounded-lg p-3">
+                                <div className="font-medium text-sm">{idx + 1}. {checkin.assistida?.nome_completo || 'Assistida'}</div>
+                                <div className="text-xs text-muted mt-1">{format(new Date(checkin.data_hora), 'dd/MM HH:mm')}</div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+
     return (
         <div className="fade-in pb-10">
             <div className="header">
@@ -275,6 +391,7 @@ export default function HistoricoPatrulhasPage() {
                     </button>
                 </div>
 
+                <ResponsiveDataTable mobileCards={mobileHistoryCards}>
                 <div className="table-container">
                     <table className="table">
                         <thead>
@@ -459,6 +576,7 @@ export default function HistoricoPatrulhasPage() {
                         </tbody>
                     </table>
                 </div>
+                </ResponsiveDataTable>
             </div>
         </div>
     );

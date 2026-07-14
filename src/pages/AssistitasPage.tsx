@@ -57,6 +57,7 @@ import { adminCreateUser, adminDeleteUser } from '../lib/adminApi';
 import useAuthStore from '../store/authStore';
 
 import { useCityBlock } from '../hooks/useCityBlock';
+import { MobileExpandableCard, ResponsiveDataTable } from '../components/responsive';
 
 
 
@@ -1177,6 +1178,67 @@ export default function AssistitasPage() {
 
                 {/* Table */}
 
+                <ResponsiveDataTable
+                    mobileCards={
+                        filtered.length === 0 ? (
+                            <div className="card">
+                                <div className="empty-state">
+                                    <div className="empty-state-title">Nenhuma assistida encontrada</div>
+                                    <div className="empty-state-text">Tente ajustar os filtros de busca.</div>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="mobile-expandable-list">
+                                {filtered.map((a) => {
+                                    const valida = isMedidaValida(a);
+                                    return (
+                                        <MobileExpandableCard
+                                            key={a.id}
+                                            title={a.nome_completo}
+                                            subtitle={a.endereco}
+                                            status={
+                                                <span className={`badge ${valida && a.ativa ? 'badge-success' : 'badge-neutral'}`}>
+                                                    {!a.ativa ? 'Inativa' : valida ? 'Válida' : 'Vencida'}
+                                                </span>
+                                            }
+                                            priority={
+                                                <span className={`badge ${riscoColors[a.nivel_risco]}`}>
+                                                    {a.nivel_risco === 'critico' ? 'Crítico' :
+                                                        a.nivel_risco === 'alto' ? 'Alto' :
+                                                            a.nivel_risco === 'medio' ? 'Médio' : 'Baixo'}
+                                                </span>
+                                            }
+                                            primaryInfo={[
+                                                { label: 'Telefone', value: a.telefone || '-' },
+                                                {
+                                                    label: 'Medida',
+                                                    value: a.medida_indeterminada
+                                                        ? 'Indeterminada'
+                                                        : `${new Date(a.medida_inicio).toLocaleDateString('pt-BR')}${a.medida_fim ? ` - ${new Date(a.medida_fim).toLocaleDateString('pt-BR')}` : ''}`,
+                                                },
+                                            ]}
+                                            expandedInfo={[
+                                                { label: 'CPF', value: a.cpf },
+                                                { label: 'Email', value: a.email || '-' },
+                                                { label: 'Endereço', value: a.endereco },
+                                                { label: 'Latitude', value: a.latitude || '-' },
+                                                { label: 'Longitude', value: a.longitude || '-' },
+                                            ]}
+                                            actions={[
+                                                { label: 'Obter rota', onClick: () => handleObterRota(a), primary: true, icon: <Navigation size={16} /> },
+                                                { label: 'Ver no mapa', onClick: () => handleVerNoMapa(a), icon: <MapPin size={16} /> },
+                                                { label: 'Editar', onClick: () => handleEditClick(a), icon: <Edit2 size={16} /> },
+                                                ...(isMaster() || isCoordenador()
+                                                    ? [{ label: 'Excluir', onClick: () => handleDeleteAssistida(a), destructive: true, icon: <Trash2 size={16} /> }]
+                                                    : []),
+                                            ]}
+                                        />
+                                    );
+                                })}
+                            </div>
+                        )
+                    }
+                >
                 <div className="table-container">
 
                     <table className="table">
@@ -1408,6 +1470,7 @@ export default function AssistitasPage() {
                     </table>
 
                 </div>
+                </ResponsiveDataTable>
 
 
 

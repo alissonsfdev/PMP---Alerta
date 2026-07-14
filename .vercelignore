@@ -1,0 +1,17 @@
+node_modules
+operator_app
+database
+supabase
+scripts
+.git
+dist
+*.log
+*.txt
+rescued_diff.txt
+build-errors.txt
+tsc-errors.log
+tsc-output.txt
+tokens.json
+"tatus --short'"
+capacitor.config.ts
+20260227_add_observacoes_assistidas.sql

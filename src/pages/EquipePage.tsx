@@ -3,6 +3,7 @@ import { UserPlus, Shield, Users, Mail, Building, Trash2, X } from 'lucide-react
 import { supabase } from '../lib/supabase';
 import { adminCreateUser, adminDeleteUser } from '../lib/adminApi';
 import useAuthStore from '../store/authStore';
+import { MobileExpandableCard, ResponsiveDataTable } from '../components/responsive';
 
 export default function EquipePage() {
     const { profile, selectedCityId, isMaster, isCoordenador } = useAuthStore();
@@ -130,8 +131,40 @@ export default function EquipePage() {
                 </div>
             </div>
 
-            <div className="table-container mt-6">
-                <table className="table">
+            <ResponsiveDataTable
+                className="mt-6"
+                mobileCards={
+                    usuarios.length === 0 ? (
+                        <div className="card text-center text-muted">Nenhum operador encontrado no momento.</div>
+                    ) : (
+                        <div className="mobile-expandable-list">
+                            {usuarios.map((u) => (
+                                <MobileExpandableCard
+                                    key={u.id}
+                                    title={u.nome}
+                                    subtitle={u.email}
+                                    status={
+                                        <span className={`badge ${u.tipo === 'master' ? 'badge-primary' : u.tipo === 'coordenador' ? 'badge-success' : 'badge-warning'}`}>
+                                            {u.tipo === 'master' ? 'Master' : u.tipo === 'coordenador' ? 'Coordenador' : 'Operador'}
+                                        </span>
+                                    }
+                                    primaryInfo={[{ label: 'Cidade', value: u.cidades?.nome || 'N/A (Global)' }]}
+                                    expandedInfo={[
+                                        { label: 'Email', value: u.email },
+                                        { label: 'Função', value: u.tipo === 'master' ? 'Master' : u.tipo === 'coordenador' ? 'Coordenador' : 'Operador' },
+                                        { label: 'Cidade / Jurisdição', value: u.cidades?.nome || 'N/A (Global)' },
+                                    ]}
+                                    actions={u.id !== profile?.id ? [
+                                        { label: 'Remover acesso', onClick: () => handleDeleteUser(u.id), primary: true, destructive: true, icon: <Trash2 size={16} /> },
+                                    ] : []}
+                                />
+                            ))}
+                        </div>
+                    )
+                }
+            >
+                <div className="table-container">
+                    <table className="table">
                     <thead>
                         <tr>
                             <th>Nome</th>
@@ -176,8 +209,9 @@ export default function EquipePage() {
                             </tr>
                         )}
                     </tbody>
-                </table>
-            </div>
+                    </table>
+                </div>
+            </ResponsiveDataTable>
 
             {/* Create Admin Modal */}
             {showModal && (

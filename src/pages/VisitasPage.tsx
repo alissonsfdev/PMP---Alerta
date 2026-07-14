@@ -14,6 +14,7 @@ import { supabase } from '../lib/supabase';
 import useAuthStore from '../store/authStore';
 import { format } from 'date-fns';
 import { sendVisitNotification, triggerPushDispatch } from '../services/pushNotificationService';
+import { MobileExpandableCard, ResponsiveDataTable } from '../components/responsive';
 
 interface AssistidaItem {
     id: string;
@@ -387,8 +388,78 @@ export default function VisitasPage() {
                             </div>
                         </div>
 
-                        <div className="overflow-x-auto">
-                            <table className="w-full">
+                        <ResponsiveDataTable
+                            mobileCards={
+                                isLoading ? (
+                                    <div className="card text-center text-muted">Carregando agenda...</div>
+                                ) : visitas.length === 0 ? (
+                                    <div className="card text-center text-muted">Nenhuma visita agendada.</div>
+                                ) : (
+                                    <div className="mobile-expandable-list">
+                                        {visitas.map(v => {
+                                            const canStartToday = v.status === 'pendente' && format(new Date(), 'yyyy-MM-dd') === getDateInputValue(v.data_programada);
+                                            const assignedToOther = canStartToday && !((profile?.tipo === 'admin' || profile?.tipo === 'coordenador') && v.admin_id === profile?.id);
+
+                                            return (
+                                                <MobileExpandableCard
+                                                    key={v.id}
+                                                    title={v.assistida?.nome_completo || 'Assistida'}
+                                                    subtitle={v.admin?.nome || 'Qualquer Agente'}
+                                                    status={
+                                                        <span className={`badge ${getStatusBadge(v.status)}`}>
+                                                            {getStatusLabel(v.status)}
+                                                        </span>
+                                                    }
+                                                    primaryInfo={[
+                                                        {
+                                                            label: 'Data',
+                                                            value: getVisitTime(v)
+                                                                ? `${formatDateLabel(v.data_programada)} as ${getVisitTime(v)}`
+                                                                : formatDateLabel(v.data_programada),
+                                                        },
+                                                        { label: 'Designado', value: v.admin?.nome || 'Qualquer Agente' },
+                                                    ]}
+                                                    expandedInfo={[
+                                                        { label: 'Assistida', value: v.assistida?.nome_completo || '-' },
+                                                        { label: 'Status', value: getStatusLabel(v.status) },
+                                                        { label: 'Ação disponível', value: assignedToOther ? 'Atribuida a outro operador' : 'Disponivel conforme status' },
+                                                    ]}
+                                                    actions={[
+                                                        ...(canStartToday && !assignedToOther ? [{
+                                                            label: 'Iniciar visita',
+                                                            onClick: () => handleStartVisit(v),
+                                                            primary: true,
+                                                            icon: <Navigation size={16} />,
+                                                        }] : []),
+                                                        ...(v.status === 'em_rota' ? [{
+                                                            label: 'Ver no mapa',
+                                                            onClick: () => navigate('/mapa'),
+                                                            primary: true,
+                                                            icon: <Navigation size={16} />,
+                                                        }] : []),
+                                                        ...(v.status === 'aguardando_avaliacao' && (profile?.tipo === 'admin' || profile?.tipo === 'coordenador') && v.admin_id === profile?.id ? [{
+                                                            label: 'Relatorio',
+                                                            onClick: () => handleOpenVisitReport(v),
+                                                            primary: true,
+                                                            icon: <Edit2 size={16} />,
+                                                        }] : []),
+                                                        ...(canManage && v.status === 'pendente' ? [
+                                                            { label: 'Editar', onClick: () => handleEditVisit(v), icon: <Edit2 size={16} /> },
+                                                            { label: 'Cancelar', onClick: () => handleCancelVisit(v.id), icon: <XCircle size={16} /> },
+                                                        ] : []),
+                                                        ...(canManage ? [
+                                                            { label: 'Apagar', onClick: () => handleDeleteVisit(v.id), destructive: true, icon: <Trash2 size={16} /> },
+                                                        ] : []),
+                                                    ]}
+                                                />
+                                            );
+                                        })}
+                                    </div>
+                                )
+                            }
+                        >
+                        <div className="table-container">
+                            <table className="table">
                                 <thead>
                                     <tr className="bg-tertiary text-left">
                                         <th className="p-4 text-xs uppercase font-bold text-muted">Data</th>
@@ -487,6 +558,7 @@ export default function VisitasPage() {
                                 </tbody>
                             </table>
                         </div>
+                        </ResponsiveDataTable>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
